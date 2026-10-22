@@ -9,6 +9,7 @@ import { getJob, createJob } from "./jobs.mjs";
 import { buildFinalPayload, validateFinalPayload, draftReadiness } from "./validate.mjs";
 import { buildPackage } from "./export.mjs";
 import { checkDuplicate, openingOf, pickTheme } from "./history.mjs";
+import { isBrandBlank } from "./prompts.mjs";
 
 export const EXIT = /** @type {const} */ ({ OK: 0, ERROR: 1, UNSUPPORTED: 2, GUARD: 10, NEEDS_HUMAN: 11, BUSY: 12 });
 
@@ -63,6 +64,11 @@ export async function runAuto(argv, d) {
   if (args.publish) {
     d.log("✗ 投稿（--publish）は第一段階の後半で対応します。今は下書きだけ作れます（--publish を外して実行してください）。");
     return EXIT.UNSUPPORTED;
+  }
+
+  // brand.md の発信者が雛形のまま（未記入）なら、書き換えを促す（止めはしない。一般的な下書きになる）
+  if (isBrandBlank({ appRoot: d.appRoot })) {
+    d.log("! 発信者の情報が未記入です。public/docs/brand.md の「（ここに書く）」を自分の発信者・読者・誘い先に書き換えてください（未記入のままだと、特定の事業に誘わない一般的な下書きになります）。");
   }
 
   const ent = await d.resolveEntitlement();

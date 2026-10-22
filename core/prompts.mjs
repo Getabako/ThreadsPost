@@ -56,8 +56,34 @@ export function loadDocs({ appRoot }) {
   return files.map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n\n---\n\n");
 }
 
+/** brand.md の雛形で、まだ書き換えていない項目に入っている印 */
+export const BRAND_PLACEHOLDER = "（ここに書く）";
+
+/** @param {{ appRoot: string }} o @returns {string | null} brand.md の中身（無ければ null） */
+function readBrand({ appRoot }) {
+  try {
+    return fs.readFileSync(path.join(appRoot, "public", "docs", "brand.md"), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * brand.md の「発信者」が未記入か（ファイルが無い・発信者の節が無い・雛形の印が残っている）。
+ * 画面と CLI で、書き換えを促すのに使う。
+ * @param {{ appRoot: string }} o
+ */
+export function isBrandBlank({ appRoot }) {
+  const text = readBrand({ appRoot });
+  if (!text) return true;
+  const m = text.match(/^## 発信者[^\n]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
+  if (!m) return true;
+  return m[1].split("\n").some((l) => /^\s*-\s*発信者/.test(l) && l.includes(BRAND_PLACEHOLDER));
+}
+
 /**
  * キャラクターの参照画像（キャラごとに 1 枚）。public/_brand/<キャラ名>_<表情>.png
+ * brand.md に英字の名前（<キャラ名>）を書いたキャラクターだけを使う（書いていないものは描かせない）。
  * @param {{ appRoot: string }} o
  * @returns {string[]}
  */
@@ -69,9 +95,13 @@ export function characterRefs({ appRoot }) {
   } catch {
     return [];
   }
+  const brand = readBrand({ appRoot }) ?? "";
+  /** @param {string} name */
+  const named = (name) => new RegExp(`(^|[^A-Za-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9]|$)`, "i").test(brand);
   const picked = new Map();
   for (const f of files) {
     const base = f.split("_")[0];
+    if (!base || !named(base)) continue;
     const prefer = /_normal\.png$/.test(f);
     if (!picked.has(base) || prefer) picked.set(base, path.join(dir, f));
   }
@@ -103,6 +133,35 @@ const OUTPUT_RULES = `# 出力のしかた（厳守）
 - draft.selfReplyText は自分への返信に置く補足。不要なら空文字。
 - images の各要素は、画像に描く見出し・補足・絵柄の指示・代替テキスト。
 - reply は利用者への短い返事（何を作った／直したか）。`;
+
+/**
+ * 法令・規約にかかわる決まり。brand.md を書き換えても外れないよう、ここに固定で持つ。
+ * 根拠: ステマ告示（令和5年内閣府告示第19号）・消費者庁のステマ Q&A・Meta の Branded Content Policies・景品表示法 5 条 1 号
+ */
+export const HONESTY_RULES = `# 正直に書く・広告と分かるようにする（法令・規約。作法や追加の方針より優先する）
+
+- 実際にしていないこと・起きていないこと・確かめていない数字を、体験談として書かない（「〜したら毎回 40 分浮いた」「〜を作ってみた」など）。体験として書いてよいのは、利用者がブリーフや会話で示した事実だけ。
+- 体験の事実が無いテーマは、「〜する手順」「〜のやり方」のように、手順・考え方として書く。テーマが体験談の形（「〜した話」など）でも、事実が示されていなければ手順の形に直す。
+- 発信者の経歴・実績・お客様の声・数字を作らない。
+- 広告・紹介にあたる投稿（ほかの会社・サービス・コミュニティ・スクールを紹介する投稿、紹介の特典・割引・報酬など何かの対価がある投稿）は、本文（draft.text）の先頭か末尾に「PR」などの表示を入れる（例: 「PR」「PR｜○○の会員として紹介しています」）。末尾には自動で付く文やリンクが続くことがあるので、先頭に置くのがよい。
+- その表示は本文に入れる。自分への返信（draft.selfReplyText）・リンクの先・トピックタグ・画像の中にだけ書くのでは足りない（ステマ告示 令和5年内閣府告示第19号・消費者庁のステマ Q&A）。
+- PR の表示を入れたときは、reply でそのことを伝える。対価を受けての紹介なら、Threads の「タイアップ投稿」（paid partnership）のラベルも付けるよう、reply で利用者に知らせる（Meta の Branded Content Policies）。`;
+
+/**
+ * 作法（docs）の中に、雛形のまま書き換えていない項目があるときの扱い。
+ * @param {string} docs
+ */
+export function blankBrandNote(docs) {
+  if (!docs.includes(BRAND_PLACEHOLDER)) return "";
+  return `
+# 未記入の項目の扱い
+
+- 作法の中で「${BRAND_PLACEHOLDER}」のまま残っている項目は、利用者がまだ書いていない（未記入）。推測で埋めない。記入例（架空の例）を発信者の情報として使わない。
+- 発信者が未記入なら、特定の人・事業・サービスを名乗らず、テーマについて一般の読者に役立つ投稿にする。
+- 誘い先が未記入なら、どこにも誘わない（返信や保存を促すだけにする）。
+- キャラクターが未記入なら、キャラクターを描かない。
+`;
+}
 
 /**
  * 構成チャット（read-only）。会話の履歴と今の下書きを渡し、直した下書き全体を JSON で返させる。
@@ -140,6 +199,8 @@ Threads（Meta の SNS）の投稿を一緒に作る編集者です。下の「�
 # 作法
 
 ${o.docs}
+${blankBrandNote(o.docs)}
+${HONESTY_RULES}
 
 # ブリーフ
 
@@ -235,6 +296,8 @@ Threads の投稿の下書きを 1 本作ります。投稿はしません（下
 # 作法
 
 ${o.docs}
+${blankBrandNote(o.docs)}
+${HONESTY_RULES}
 
 # 今回のテーマと形式
 

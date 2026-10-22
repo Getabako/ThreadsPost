@@ -9,9 +9,10 @@
 
 - **Threads への投稿は、人間の承認なしに行わない。** 今の段階（第一段階の前半）は下書きまで。`--publish` は未対応（終了コード 2）。コードは 2026-10-07 にアシュラ奥義「Threads Post」として Getabako/ThreadsPost で配布を始めた
 - AI が Threads API を直接呼ばない。投稿は、第一段階の後半で作る `core/runner.mjs` だけが行う
-- Codex のモデルは `gpt-6.1-sol`（`core/codex.mjs` の `CODEX_MODEL`）。`gpt-6-sol`・`gpt-6-astra`・`gpt-5.5` は使わない
+- Codex のモデルは、`core/model.mjs` が codex のモデルの一覧（`codex debug models`）から**毎回いちばん新しいもの**を選ぶ（人間の指示 2026-10-22「全ての秘奥義を統一」）。一覧が読めないときだけ `gpt-6.1-sol`・推論 medium。固定したいときは `THREADSPOST_MODEL`（推論は `THREADSPOST_EFFORT`）
 - 有料の API キー（OpenAI API など）で文章・画像を作らない。画像は Codex 内蔵の image_gen だけ
-- 投稿の作法・ブランドは `public/docs/*.md` だけに書く。コード（`core/prompts.mjs`）に直書きしない
+- 投稿の作法・ブランドは `public/docs/*.md` だけに書く。コード（`core/prompts.mjs`）に直書きしない。例外は法令・規約の決まり（体験談を作らない・広告に「PR」を入れる）で、`brand.md` を書き換えても外れないよう `core/prompts.mjs` の `HONESTY_RULES` に固定で持つ
+- 配布する `public/docs/brand.md` は、使う人が自分の発信のために書き換える中立の雛形にしておく。特定のサービスへ誘う文を入れない
 - 計画書 `../plans/20261002-threads-post-phase1.md` と違うことをするときは、止めて人間に相談する
 
 ## 開発の作法

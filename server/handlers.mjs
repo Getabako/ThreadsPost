@@ -23,7 +23,8 @@ import { runOutline, runImages, isGenerating } from "../core/generation.mjs";
 import { buildFinalPayload, validateFinalPayload, draftReadiness, CAROUSEL_MIN, CAROUSEL_MAX } from "../core/validate.mjs";
 import { countThreadsChars, countLinks } from "../core/count.mjs";
 import { EntitlementError } from "../core/entitlement.mjs";
-import { CODEX_MODEL } from "../core/codex.mjs";
+import { resolveModel } from "../core/model.mjs";
+import { isBrandBlank } from "../core/prompts.mjs";
 import { buildPackage, getExport, zipPackage, PackageNotReadyError } from "../core/export.mjs";
 import { deleteJob } from "../core/jobs.mjs";
 import { importPhoto, listPhotos, photoPath, renderPhotos, PhotoError, MAX_PHOTO_BYTES } from "../core/photos.mjs";
@@ -92,12 +93,14 @@ export async function session(req, ctx) {
 export async function status(req, ctx) {
   const deny = checkRead(req, ctx);
   if (deny) return deny;
-  const [ent, codex] = await Promise.all([ctx.resolveEntitlement(), ctx.codexStatus()]);
+  const [ent, codex, model] = await Promise.all([ctx.resolveEntitlement(), ctx.codexStatus(), resolveModel()]);
   return json({
     entitlement: { mode: ent.mode, message: ent.message, kinds: ent.limits.kinds, credit: ent.limits.credit },
     codex,
-    model: CODEX_MODEL,
+    model: model.model,
     stage: "draft",
+    // brand.md の発信者が雛形のまま（未記入）なら、画面で書き換えを促す
+    brand: { blank: isBrandBlank({ appRoot: ctx.appRoot }) },
   });
 }
 

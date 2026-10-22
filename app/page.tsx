@@ -365,6 +365,11 @@ function StatusBanners({ status, onActivated }: { status: Status; onActivated: (
           Codex にログインしていません。ターミナルで <code className="px-1 bg-white rounded">codex login</code> を実行して ChatGPT アカウントでログインしてから、この画面を読み込み直してください。
         </Notice>
       )}
+      {status.brand?.blank && (
+        <Notice kind="warn">
+          発信者の情報が未記入です。このフォルダの <code className="px-1 bg-white rounded">public/docs/brand.md</code> の「（ここに書く）」を、あなた自身の発信者・読者・誘い先に書き換えてください。未記入のままだと、特定の事業に誘わない一般的な下書きになります。
+        </Notice>
+      )}
       <section className="rounded-3xl border border-stone-300 bg-white shadow-sm px-5 py-4 space-y-3">
         <div className="flex items-center gap-3 flex-wrap">
           <span className={`px-3 py-1 rounded-full text-sm font-bold text-white ${free ? "bg-stone-800" : "bg-emerald-600"}`}>{free ? "フリー版" : "フル版"}</span>
@@ -437,7 +442,7 @@ function BriefForm({ status, onCreated, onError }: { status: Status | null; onCr
   return (
     <div className="space-y-5">
       <Field label="テーマ" hint="何について投稿するか。具体的なほど良い下書きになる">
-        <textarea className={inputCls} rows={3} value={b.theme} onChange={(e) => setB({ ...b, theme: e.target.value })} placeholder="例: 議事録の清書を AI に任せたら毎回 40 分浮いた話" />
+        <textarea className={inputCls} rows={3} value={b.theme} onChange={(e) => setB({ ...b, theme: e.target.value })} placeholder="例: 議事録の清書を AI でやる手順（自分で試したことなら、その事実も書く）" />
       </Field>
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label="誰に向けて">

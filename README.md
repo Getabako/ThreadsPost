@@ -40,7 +40,9 @@ bash ashura-start.sh stop     # 止める
 | `返信.txt` | 自分への返信（あるときだけ） |
 | `画像/01.jpg …` | Threads に送れる形に整えた画像（JPEG・sRGB・幅 1440px 以下・8MB 未満） |
 | `投稿情報.json` | 形式・トピックタグ・返信できる人・画像の代替テキスト・内容のハッシュ（次の段階の投稿機能がこれを使う） |
-| `手動で投稿するとき.txt` | Threads アプリで手で投稿するときの手順 |
+| `手動で投稿するとき.txt` | Threads アプリで手で投稿するときの手順と、投稿する前に確かめること |
+
+投稿する前に、下書きの中身（事実・数字・体験の書き方）を必ず人が確かめる。OpenAI の Sharing & Publication Policy は、AI が作った文章を出す前に人が確かめることと、AI で作ったと読む人が分かるようにすることを求めている（https://openai.com/policies/sharing-publication-policy/ ）。AI で作ったことをどう示すかは、使う人が決める。
 
 保存先は `THREADSPOST_EXPORT_DIR` で変えられる。同じ下書きを保存し直すと、同じフォルダが今の内容に更新される。
 
@@ -104,7 +106,11 @@ node scripts/auto-post.mjs --kind=carousel --slides=3 --jitter=20   # 0〜20 分
 
 ## 投稿の中身を変えたいとき
 
-`public/docs/brand.md`（キャラ・CTA）と `public/docs/threads-format.md`（Threads の作法）を書き換える。画面と無人実行の両方に効き、ビルドし直す必要はない。
+`public/docs/brand.md`（発信者・読者・誘い先・キャラクター）と `public/docs/threads-format.md`（Threads の作法）を書き換える。画面と無人実行の両方に効き、ビルドし直す必要はない。
+
+- 配布している `brand.md` は、使う人が自分の発信のために書き換える雛形。「（ここに書く）」のままの項目は未記入として扱い、特定の事業に誘わない一般的な下書きになる（画面と無人実行で書き換えを促す）
+- キャラクターを画像に描くのは、`public/_brand/<英字の名前>_<表情>.png` を置き、`brand.md` にその英字の名前を書いたときだけ
+- 次の決まりは `core/prompts.mjs` に固定で入っており、`brand.md` を書き換えても外れない: 実際にしていないこと・確かめていない数字を体験談として書かない／広告・紹介にあたる投稿は本文の先頭か末尾に「PR」などを入れる（ステマ告示 令和5年内閣府告示第19号。返信にだけ書くのでは足りない）／対価がある紹介は Threads の「タイアップ投稿」ラベルも付ける（Meta の Branded Content Policies）
 
 ## 開発
 

@@ -85,6 +85,7 @@ export type Status = {
   codex: { loggedIn: boolean; detail: string };
   model: string;
   stage: string;
+  brand?: { blank: boolean };
 };
 
 let token: string | null = null;

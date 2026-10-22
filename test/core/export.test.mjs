@@ -48,6 +48,9 @@ test("should save a text draft as a local package with the final text", async (t
   assert.equal(m.main.topicTag, "AI活用");
   assert.match(m.payloadSha256, /^[0-9a-f]{64}$/);
   assert.ok(fs.existsSync(path.join(r.dir, "手動で投稿するとき.txt")));
+  const guide = fs.readFileSync(path.join(r.dir, "手動で投稿するとき.txt"), "utf8");
+  assert.match(guide, /Sharing & Publication Policy/);
+  assert.match(guide, /「PR」/);
   assert.equal(getExport(db, jobId)?.dir, r.dir);
 });
 

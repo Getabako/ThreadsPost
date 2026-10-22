@@ -6,7 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { withLease, nowIso, addJobEvent, acquireLease } from "./db.mjs";
-import { runCodexExec, CODEX_MODEL } from "./codex.mjs";
+import { runCodexExec } from "./codex.mjs";
+import { resolveModel } from "./model.mjs";
 import { getJob, createJob, addChatMessage, adoptCodexDraft, adoptImages, assertSafeId, NotFoundError } from "./jobs.mjs";
 import { loadDocs, characterRefs, buildOutlinePrompt, buildImagePrompt, buildAutoDraftPrompt, OUTLINE_SCHEMA } from "./prompts.mjs";
 import { assertAllowed } from "./entitlement.mjs";
@@ -62,7 +63,9 @@ export async function runGeneration(o) {
     const genDir = path.join(o.dataRoot, "work", o.jobId, `gen-${genId}`);
     fs.mkdirSync(path.join(genDir, ".tmp"), { recursive: true });
     o.db.prepare("INSERT INTO generations (gen_id, job_id, purpose, status, started_at) VALUES (?, ?, ?, 'running', ?)").run(genId, o.jobId, o.purpose, nowIso());
-    addJobEvent(o.db, o.jobId, "start", `${PURPOSE_LABEL[o.purpose]}を始めました（${CODEX_MODEL}）`);
+    // モデルは毎回、codex のモデルの一覧からいちばん新しいものを選ぶ（core/model.mjs）
+    const m = await resolveModel();
+    addJobEvent(o.db, o.jobId, "start", `${PURPOSE_LABEL[o.purpose]}を始めました（${m.model}）`);
 
     /** @param {ExecResult["status"]} status @param {string | null} detail */
     const end = (status, detail) => {
@@ -80,6 +83,8 @@ export async function runGeneration(o) {
         cwd: genDir,
         prompt: b.prompt,
         sandbox: b.sandbox,
+        model: m.model,
+        effort: m.effort,
         outputSchemaPath,
         images: b.images,
         timeoutMs: o.timeoutMs,

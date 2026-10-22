@@ -171,7 +171,13 @@ function manualGuide(m) {
     lines.push("", "■ 画像の代替テキスト");
     for (const i of m.main.images) lines.push(`${i.file}: ${i.altText ?? "（なし）"}`);
   }
-  lines.push("", "■ 自動で投稿するとき", "Threads Post の投稿機能（準備中）が、このフォルダの「投稿情報.json」をもとに投稿します。", "");
+  lines.push(
+    "",
+    "■ 投稿する前に",
+    "・この下書きは AI（OpenAI の Codex）が作りました。OpenAI の Sharing & Publication Policy は、AI が作った文章を出す前に人が中身を確かめること、AI で作ったと読む人が分かるようにすることを求めています。事実・数字・体験の書き方を確かめ、AI で作ったことをどう示すかは、あなたが決めてください。",
+    "・ほかの会社・サービスの紹介や、何かの対価がある投稿は広告にあたります。本文の先頭か末尾に「PR」などを入れてください（返信にだけ書くのでは足りません）。",
+  );
+  lines.push("", "■ 自動で投稿するとき","Threads Post の投稿機能（準備中）が、このフォルダの「投稿情報.json」をもとに投稿します。", "");
   return lines.join("\n");
 }
 

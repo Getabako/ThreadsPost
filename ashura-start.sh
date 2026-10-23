@@ -40,7 +40,12 @@ echo "=================================================="
 # 1. Node.js 24 以上・codex 0.160 以上（自動更新はしない）
 if ! command -v node >/dev/null 2>&1; then fail "Node.js が見つかりません。Node.js 24 以上を入れてください。"; exit 1; fi
 MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
-if [ "$MAJOR" -lt 24 ]; then fail "Node.js 24 以上が必要です（今は $(node -v)）。"; exit 1; fi
+if [ "$MAJOR" -lt 24 ]; then fail "Node.js 24 以上が必要です（現在 $(node -v)）。おすすめ: Claude Code か Codex に「Node.js を最新の LTS に更新して」と頼む（または https://nodejs.org/ja/download から LTS 版を入れる）"; exit 1; fi
+# 2026-10 のセキュリティ修正版（24.22.1・26.12.1）より古いときは注意だけ出す（起動は続ける）
+if ! node -e 'const v=process.versions.node.split(".").map(Number),n=v[0]*1e6+v[1]*1e3+v[2];process.exit(v[0]>=27||(v[0]===26&&n>=26012001)||(v[0]===24&&n>=24022001)?0:1)' 2>/dev/null; then
+  echo "  注意: いまの Node.js（$(node -v)）には、2026 年 10 月のセキュリティ修正が入っていません。このまま起動しますが、お早めに更新してください。"
+  echo "        おすすめ: Claude Code か Codex に「Node.js を最新の LTS に更新して」と頼む（または https://nodejs.org/ja/download から LTS 版を入れる）"
+fi
 if ! command -v codex >/dev/null 2>&1; then fail "codex CLI が見つかりません。入れてから codex login でログインしてください。"; exit 1; fi
 CV="$(codex --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+' | head -1)"
 CMAJ="${CV%%.*}"; CMIN="${CV#*.}"

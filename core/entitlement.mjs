@@ -15,7 +15,8 @@ export const TOOL_NAME = "ThreadsPost";
 export const CACHE_FILE = "threadspost-license-cache.json";
 const DEFAULT_LICENSE_URL =
   "https://script.google.com/macros/s/AKfycbw3cuKZaSqCgqFTK3C-uVjCKaea3MKNQD_1zl0nZiaJ2AMV6xQzmmKrXNHZjaoIeXsE/exec";
-const VERIFY_TIMEOUT_MS = 6000;
+// GAS の転送だけで 3〜5 秒かかることがあるため 15 秒待つ（2026-11-11）
+const VERIFY_TIMEOUT_MS = 15000;
 const CACHE_TTL_DAYS = 30;
 const JOIN_URL = "https://service.if-juku.net/Ashura";
 
@@ -84,7 +85,8 @@ async function getJson(url, fetchImpl) {
 
 /**
  * 会員判定。サーバーが明確に invalid と答えたときだけフリー版に下げる（フェイルオープン）。
- * @param {{ fetchImpl?: FetchLike, ashuraHome?: string, env?: NodeJS.ProcessEnv, cwd?: string, now?: () => number }} [o]
+ * state を渡すと、サーバーが明確に答えた（会員・会員でない）ときだけ state.definitive = true にする（覚えてよい判定の印）。
+ * @param {{ fetchImpl?: FetchLike, ashuraHome?: string, env?: NodeJS.ProcessEnv, cwd?: string, now?: () => number, state?: { definitive?: boolean } }} [o]
  * @returns {Promise<Entitlement>}
  */
 export async function resolveEntitlement(o = {}) {
@@ -108,6 +110,7 @@ export async function resolveEntitlement(o = {}) {
       } catch {
         /* キャッシュが書けなくても判定は使う */
       }
+      if (o.state) o.state.definitive = true;
       return make("full", "アシュラ会員として認証しました（フル版）", premiumPrompt);
     }
     if (data?.ok && data.status === "invalid") {
@@ -117,6 +120,7 @@ export async function resolveEntitlement(o = {}) {
         /* noop */
       }
       const why = data.reason === "membership_inactive" ? "会員契約が確認できませんでした。" : "会員キーが確認できませんでした。";
+      if (o.state) o.state.definitive = true;
       return make("free", `${why}${FREE_NOTE} 入会・再入会: ${JOIN_URL}`);
     }
     throw new Error("unexpected response");
@@ -152,6 +156,20 @@ export async function activateByEmail(email, o = {}) {
       const home = homeOf(o);
       fs.mkdirSync(home, { recursive: true });
       fs.writeFileSync(path.join(home, "member.json"), JSON.stringify({ key: data.key, email: trimmed }), { mode: 0o600 });
+      // サーバーが「会員」と答えたので、認証キャッシュも書く（直後の確認が遅れてもフリー版に落とさない）
+      const cachePath = path.join(home, CACHE_FILE);
+      let premiumPrompt = "";
+      try {
+        premiumPrompt = String(JSON.parse(fs.readFileSync(cachePath, "utf8")).premiumPrompt || "");
+      } catch {
+        /* 前のキャッシュなし */
+      }
+      try {
+        const keyHash = crypto.createHash("sha256").update(String(data.key)).digest("hex");
+        fs.writeFileSync(cachePath, JSON.stringify({ verifiedAt: Date.now(), keyHash, premiumPrompt }));
+      } catch {
+        /* キャッシュが書けなくても認証は成功 */
+      }
       return { activated: true, message: "会員認証が完了しました。すべての奥義がフル機能で使えます。" };
     }
     if (data?.ok && data.status === "invalid") {
@@ -165,6 +183,63 @@ export async function activateByEmail(email, o = {}) {
   } catch {
     return { activated: false, message: "認証サーバーに接続できませんでした。時間をおいて再度お試しください。" };
   }
+}
+
+/**
+ * 判定を覚える（2026-11-11。plans/20261111-license-hardening.md）。
+ * サーバーが明確に答えた判定（会員・会員でない）だけを、会員キーごとに ttlMs（既定 5 分）覚える。
+ * 古くなったら前の判定をすぐ返しつつ裏で確かめ直す（画面を待たせない）。
+ * つながらなかった判定は覚えない。キーが変わったら使わない。メール認証のあとは forget() で忘れる。
+ * 覚えた判定を使ってよいのは、最後にサーバーが答えてから maxMs（既定 30 日。つながらないときのキャッシュの決まりと同じ）まで。
+ * @param {{ resolve: (state: { definitive?: boolean }) => Promise<Entitlement>, readKey: () => string, ttlMs?: number, maxMs?: number, now?: () => number }} o
+ */
+export function createEntitlementMemo(o) {
+  const ttl = o.ttlMs ?? 5 * 60_000;
+  const maxAge = o.maxMs ?? CACHE_TTL_DAYS * 86_400_000;
+  const now = o.now ?? Date.now;
+  /** @type {{ key: string, at: number, value: Entitlement } | null} */
+  let memo = null;
+  /** @type {{ key: string, promise: Promise<Entitlement> } | null} */
+  let inflight = null;
+  let gen = 0;
+  /** @param {string} key */
+  function refresh(key) {
+    if (inflight && inflight.key === key) return inflight.promise;
+    const g = gen;
+    /** @type {{ definitive?: boolean }} */
+    const state = {};
+    const promise = o
+      .resolve(state)
+      .then((value) => {
+        if (g !== gen) return value;
+        if (state.definitive) memo = { key, at: now(), value };
+        // つながらなかったときの判定（キャッシュでフル版など）は、覚えた時刻は変えずに中身だけ新しくする
+        else if (memo && memo.key === key) memo = { key, at: memo.at, value };
+        return value;
+      })
+      .finally(() => {
+        if (inflight && inflight.promise === promise) inflight = null;
+      });
+    inflight = { key, promise };
+    return promise;
+  }
+  return {
+    /** @returns {Promise<Entitlement>} */
+    async get() {
+      const key = o.readKey();
+      if (memo && memo.key === key && now() - memo.at < maxAge) {
+        if (now() - memo.at < ttl) return memo.value;
+        refresh(key).catch(() => {});
+        return memo.value;
+      }
+      return refresh(key);
+    },
+    forget() {
+      memo = null;
+      inflight = null;
+      gen++;
+    },
+  };
 }
 
 export class EntitlementError extends Error {

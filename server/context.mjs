@@ -6,11 +6,10 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { defaultExportRoot } from "../core/export.mjs";
 import { openDb, defaultDataRoot } from "../core/db.mjs";
-import { resolveEntitlement, activateByEmail } from "../core/entitlement.mjs";
+import { resolveEntitlement, activateByEmail, createEntitlementMemo, readMemberKey } from "../core/entitlement.mjs";
 import { codexLoginStatus } from "../core/codex.mjs";
 import { recoverGenerations } from "../core/generation.mjs";
 
-const ENTITLEMENT_TTL_MS = 5 * 60_000;
 
 /** @returns {import("./handlers.mjs").Ctx} */
 export function getContext() {
@@ -19,8 +18,11 @@ export function getContext() {
   const dataRoot = defaultDataRoot();
   const db = openDb({ dataRoot });
   const appRoot = process.env.THREADSPOST_APP_ROOT || process.cwd();
-  /** @type {{ at: number, value: import("../core/entitlement.mjs").Entitlement } | null} */
-  let cache = null;
+  // 会員判定はキーごとに 5 分覚え、古くなったら裏で確かめ直す（core/entitlement.mjs の createEntitlementMemo）
+  const entitlementMemo = createEntitlementMemo({
+    resolve: (state) => resolveEntitlement({ cwd: appRoot, state }),
+    readKey: () => readMemberKey({ cwd: appRoot }),
+  });
   /** @type {import("./handlers.mjs").Ctx} */
   const ctx = {
     db,
@@ -29,14 +31,11 @@ export function getContext() {
     sessionToken: crypto.randomBytes(32).toString("hex"),
     port: process.env.PORT || undefined,
     async resolveEntitlement() {
-      if (cache && Date.now() - cache.at < ENTITLEMENT_TTL_MS) return cache.value;
-      const value = await resolveEntitlement({ cwd: appRoot });
-      cache = { at: Date.now(), value };
-      return value;
+      return entitlementMemo.get();
     },
     async activate(email) {
       const r = await activateByEmail(email);
-      cache = null;
+      entitlementMemo.forget();
       return r;
     },
     codexStatus: () => codexLoginStatus(),

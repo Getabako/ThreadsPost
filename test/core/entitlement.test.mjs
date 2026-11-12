@@ -11,6 +11,7 @@ import {
   EntitlementError,
   CACHE_FILE,
 } from "../../core/entitlement.mjs";
+import { createEntitlementMemo } from "../../core/entitlement.mjs";
 
 /** @param {object} body */
 const fakeFetch = (body) => async () => ({ ok: true, json: async () => body });
@@ -115,3 +116,110 @@ test("should not trust a cache dated in the future", async (t) => {
   const e = await resolveEntitlement({ ...s, env: { ASHURA_MEMBER_KEY: "k" }, fetchImpl: failingFetch });
   assert.equal(e.mode, "free");
 });
+
+// ---- 会員判定の改善（2026-11-11。plans/20261111-license-hardening.md）----
+
+test("should wait up to 15 seconds for the license server", () => {
+  const src = fs.readFileSync(new URL("../../core/entitlement.mjs", import.meta.url), "utf8");
+  assert.match(src, /const VERIFY_TIMEOUT_MS = 15000;/);
+});
+
+test("activateByEmail should also write the license cache so a failing verify right after stays full", async (t) => {
+  const s = setup(t);
+  const ok = await activateByEmail("a@example.com", { ashuraHome: s.ashuraHome, fetchImpl: fakeFetch({ ok: true, status: "active", key: "K" }) });
+  assert.equal(ok.activated, true);
+  const e = await resolveEntitlement({ ...s, env: {}, fetchImpl: failingFetch });
+  assert.equal(e.mode, "full");
+});
+
+test("should mark only answers from the server as definitive", async (t) => {
+  const s = setup(t);
+  const env = { ASHURA_MEMBER_KEY: "k" };
+  /** @type {{ definitive?: boolean }} */ const a = {};
+  /** @type {{ definitive?: boolean }} */ const i = {};
+  /** @type {{ definitive?: boolean }} */ const d = {};
+  await resolveEntitlement({ ...s, env, state: a, fetchImpl: fakeFetch({ ok: true, status: "active" }) });
+  await resolveEntitlement({ ...s, env, state: i, fetchImpl: fakeFetch({ ok: true, status: "invalid" }) });
+  await resolveEntitlement({ ...s, env, state: d, fetchImpl: failingFetch });
+  assert.equal(a.definitive, true);
+  assert.equal(i.definitive, true);
+  assert.equal(d.definitive, undefined);
+});
+
+test("memo should reuse answers, refresh stale ones in the background, follow key changes and not keep failures", async () => {
+  let key = "k1";
+  let now = 0;
+  let calls = 0;
+  let answer = "full";
+  let definitive = true;
+  const memo = createEntitlementMemo({
+    readKey: () => key,
+    now: () => now,
+    resolve: async (state) => {
+      calls++;
+      if (definitive) state.definitive = true;
+      return /** @type {any} */ ({ mode: answer });
+    },
+  });
+  assert.equal((await memo.get()).mode, "full");
+  await memo.get();
+  assert.equal(calls, 1, "5 分以内はサーバーに聞かない");
+  now = 6 * 60_000;
+  answer = "free";
+  assert.equal((await memo.get()).mode, "full", "古い判定をすぐ返す");
+  await new Promise((r) => setImmediate(r));
+  assert.equal(calls, 2, "裏で確かめ直す");
+  assert.equal((await memo.get()).mode, "free", "確かめ直した結果を使う");
+  key = "k2";
+  answer = "full";
+  assert.equal((await memo.get()).mode, "full", "キーが変わったらすぐ確かめる");
+  assert.equal(calls, 3);
+  definitive = false;
+  memo.forget();
+  await memo.get();
+  await memo.get();
+  assert.equal(calls, 5, "つながらなかった判定は覚えない");
+});
+
+test("memo should not use a remembered answer beyond the 30-day cache limit", async () => {
+  let now = 0;
+  let calls = 0;
+  let definitive = true;
+  const memo = createEntitlementMemo({
+    readKey: () => "k",
+    now: () => now,
+    resolve: async (state) => {
+      calls++;
+      if (definitive) state.definitive = true;
+      return /** @type {any} */ ({ mode: definitive ? "full" : "free" });
+    },
+  });
+  await memo.get();
+  now = 31 * 86_400_000; // 31 日、通信障害が続いた
+  definitive = false;
+  assert.equal((await memo.get()).mode, "free", "30 日を超えた判定は使わず、確かめた結果を待つ");
+  assert.equal(calls, 2);
+});
+
+test("memo should take a newer cached answer while the server is down", async () => {
+  let now = 0;
+  let answer = "free";
+  let definitive = true;
+  const memo = createEntitlementMemo({
+    readKey: () => "k",
+    now: () => now,
+    resolve: async (state) => {
+      if (definitive) state.definitive = true;
+      return /** @type {any} */ ({ mode: answer });
+    },
+  });
+  await memo.get();
+  // 別の奥義で同じキーを認証し直してキャッシュができた。認証サーバーは落ちている
+  answer = "full";
+  definitive = false;
+  now = 6 * 60_000;
+  await memo.get();
+  await new Promise((r) => setImmediate(r));
+  assert.equal((await memo.get()).mode, "full");
+});
+

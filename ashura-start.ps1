@@ -24,7 +24,14 @@ $UrlF = Join-Path $StateDir "server.url"
 function Say($m)  { Write-Host "▶ $m" -ForegroundColor Cyan }
 function Ok($m)   { Write-Host "✓ $m" -ForegroundColor Green }
 function Fail($m) { Write-Host "✗ $m" -ForegroundColor Red }
-function Responds($u) { try { $null = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 2; return $true } catch { return $false } }
+# URL の #k= は起動ごとの入場券。サーバーへ送る必要はなく、ほかのプログラムの引数にも載せない（2026-11-17）。
+# ブラウザは、本人だけが読める .ashura\open.html を開き、そこから入場券付きの URL へ移る
+function OpenUrl($u) {
+  $f = Join-Path $StateDir "open.html"
+  Set-Content -Path $f -Encoding UTF8 -Value ('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' + $u + '"><script>location.replace("' + $u + '")</script>')
+  Start-Process $f
+}
+function Responds($u) { $u = $u.Split('#')[0]; try { $null = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 2; return $true } catch { return $false } }
 function Alive() { if (Test-Path $PidF) { $p = Get-Content $PidF -ErrorAction SilentlyContinue; if ($p) { return [bool](Get-Process -Id $p -ErrorAction SilentlyContinue) } }; return $false }
 function KillTree($ProcId) { Get-CimInstance Win32_Process -Filter "ParentProcessId=$ProcId" -ErrorAction SilentlyContinue | ForEach-Object { KillTree $_.ProcessId }; Stop-Process -Id $ProcId -Force -ErrorAction SilentlyContinue }
 
@@ -54,7 +61,7 @@ if ((Alive) -and -not $env:ASHURA_NO_UPDATE) {
 # --- ASHURA_VERSION_BLOCK ここまで ------------------------------------------------------
 
 # 0. 起動済みならブラウザを開くだけ
-if ((Alive) -and (Test-Path $UrlF)) { $u = (Get-Content $UrlF).Trim(); if ($u -and (Responds $u)) { Ok "$ToolName は起動済みです: $u"; Start-Process $u; Write-Host "ASHURA_URL=$u"; exit 0 } }
+if ((Alive) -and (Test-Path $UrlF)) { $u = (Get-Content $UrlF).Trim(); if ($u -and (Responds $u)) { Ok "$ToolName は起動済みです: $u"; OpenUrl $u; Write-Host "ASHURA_URL=$u"; exit 0 } }
 Remove-Item $PidF, $UrlF -ErrorAction SilentlyContinue
 
 # --- ASHURA_VERSION_BLOCK: 版の確認と自動更新 --------------------------------------------
@@ -102,11 +109,11 @@ Show-AshuraVersion
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Fail "Node.js が見つかりません。https://nodejs.org から LTS 版を入れて、もう一度実行してください。"; exit 1 }
 $major = [int]((node -p "process.versions.node.split('.')[0]") 2>$null)
 if ($major -lt 24) { Fail "Node.js 24 以上が必要です（現在 $(node -v)）。おすすめ: Claude Code か Codex に「Node.js を最新の LTS に更新して」と頼む（または https://nodejs.org/ja/download から LTS 版を入れる）"; exit 1 }
-# 2026-10 のセキュリティ修正版（24.22.1・26.12.1）より古いときは注意だけ出す（起動は続ける）
+# 2026-11 のセキュリティ修正版（24.22.3・26.13.1）より古いときは注意だけ出す（起動は続ける）
 try {
   $nv = [version]((node -p "process.versions.node") 2>$null)
-  if (-not ($nv.Major -ge 27 -or ($nv.Major -eq 26 -and $nv -ge [version]'26.12.1') -or ($nv.Major -eq 24 -and $nv -ge [version]'24.22.1'))) {
-    Write-Host "  注意: いまの Node.js（$(node -v)）には、2026 年 10 月のセキュリティ修正が入っていません。このまま起動しますが、お早めに更新してください。" -ForegroundColor Yellow
+  if (-not ($nv.Major -ge 27 -or ($nv.Major -eq 26 -and $nv -ge [version]'26.13.1') -or ($nv.Major -eq 24 -and $nv -ge [version]'24.22.3'))) {
+    Write-Host "  注意: いまの Node.js（$(node -v)）には、2026 年 11 月のセキュリティ修正が入っていません。このまま起動しますが、お早めに更新してください。" -ForegroundColor Yellow
     Write-Host "        おすすめ: Claude Code か Codex に「Node.js を最新の LTS に更新して」と頼む（または https://nodejs.org/ja/download から LTS 版を入れる）" -ForegroundColor Yellow
   }
 } catch {}
@@ -162,7 +169,7 @@ Set-Content -Path $PidF -Value $proc.Id
 # 5. URL 応答待ち（最大 120 秒）
 $url = $knownUrl
 for ($i = 0; $i -lt 120; $i++) {
-  if (-not $url) { $m = Select-String -Path $Log -Pattern 'https?://(localhost|127\.0\.0\.1):[0-9]+' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($m) { $url = $m.Matches[0].Value } }
+  if (-not $url) { $m = Select-String -Path $Log -Pattern 'https?://(localhost|127\.0\.0\.1):[0-9]+(/#k=[0-9a-f]+)?' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($m) { $url = $m.Matches[0].Value } }
   if ($url -and (Responds $url)) { break }
   if (-not (Alive)) { Fail "サーバーが途中で終了しました。ログ（${Log}）の末尾:"; Get-Content $Log -Tail 30; Fail "上の赤い文字をそのまま Codex に貼って「直して」と頼んでください。"; exit 1 }
   Start-Sleep -Seconds 1
@@ -177,5 +184,5 @@ Write-Host "  ブラウザで開く: $url"
 Write-Host "  停止する:       powershell -ExecutionPolicy Bypass -File ashura-start.ps1 stop"
 Write-Host "=================================================="
 Write-Host "ASHURA_URL=$url"
-if ($SelfOpens -ne 1) { Start-Process $url }
+if ($SelfOpens -ne 1) { OpenUrl $url }
 exit 0

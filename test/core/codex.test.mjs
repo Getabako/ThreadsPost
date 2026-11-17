@@ -176,3 +176,12 @@ test("should keep stopping the process group until children are gone after the p
   }
   assert.equal(alive, false, "child process survived the timeout");
 });
+
+// 2026-11-17: 読み取り専用の作業ではシェルを止める（-s read-only でもディスク全体は読めるため。プロンプトの差し込み対策）
+test("should turn off the shell tool for read-only runs so injected text cannot read files", () => {
+  const r = buildExecArgs({ cwd: "/w", sandbox: "read-only" }).join(" ");
+  assert.ok(r.includes("features.shell_tool=false"));
+  assert.ok(r.includes("features.unified_exec=false"));
+  const w = buildExecArgs({ cwd: "/w", sandbox: "workspace-write" }).join(" ");
+  assert.ok(!w.includes("features.shell_tool=false"));
+});

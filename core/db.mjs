@@ -208,6 +208,20 @@ export function assertSafeDataRoot(dataRoot) {
   }
 }
 
+/**
+ * 本人だけが読み書きできる権限にする（2026-11-17）。前の版が作った置き場（0755・0644）もここで直す。
+ * Windows は chmod が効かない（ユーザーのフォルダの権限で守られている）ので何もしない。
+ * @param {string} p @param {number} mode
+ */
+export function ownerOnly(p, mode) {
+  if (process.platform === "win32") return;
+  try {
+    if (fs.existsSync(p)) fs.chmodSync(p, mode);
+  } catch {
+    /* 権限を変えられない場所（他人のファイルなど）はそのまま */
+  }
+}
+
 /** 既定のデータ置き場 */
 export function defaultDataRoot() {
   return process.env.THREADSPOST_DATA_ROOT || path.join(os.homedir(), ".threadspost-data");
@@ -221,9 +235,13 @@ export function defaultDataRoot() {
 export function openDb({ dataRoot, allowTempRootForTests = false }) {
   if (allowTempRootForTests) fs.mkdirSync(dataRoot, { recursive: true });
   else assertSafeDataRoot(dataRoot);
-  const db = new DatabaseSync(path.join(dataRoot, "state.db"));
+  ownerOnly(dataRoot, 0o700);
+  const dbPath = path.join(dataRoot, "state.db");
+  if (!fs.existsSync(dbPath)) fs.closeSync(fs.openSync(dbPath, "a", 0o600));
+  const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA journal_mode = WAL");
+  for (const f of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) ownerOnly(f, 0o600);
   db.exec("PRAGMA synchronous = FULL");
   db.exec("PRAGMA foreign_keys = ON");
   withImmediateTx(db, () => {

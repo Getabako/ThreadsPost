@@ -152,3 +152,19 @@ test("should keep committed rows after the process is killed right after commit"
   assert.equal(db.prepare("SELECT value FROM meta WHERE key='committed'").get()?.value, "yes");
   db.close();
 });
+
+// 2026-11-17: データ置き場と DB は本人だけが読める権限にする（同じパソコンの別のアカウントから読ませない）
+test("should keep the data root and the database readable only by the owner", { skip: process.platform === "win32" }, async (t) => {
+  const fs = await import("node:fs");
+  const tmp = makeTempRoot();
+  t.after(() => tmp.cleanup());
+  fs.chmodSync(tmp.root, 0o755); // 前の版が作った置き場（誰でも読める）
+  const db = openDb({ dataRoot: tmp.root, allowTempRootForTests: true });
+  t.after(() => db.close());
+  db.exec("CREATE TABLE IF NOT EXISTS t_perm (x)");
+  assert.equal(fs.statSync(tmp.root).mode & 0o777, 0o700);
+  for (const f of ["state.db", "state.db-wal", "state.db-shm"]) {
+    const p = path.join(tmp.root, f);
+    if (fs.existsSync(p)) assert.equal(fs.statSync(p).mode & 0o777, 0o600, f);
+  }
+});

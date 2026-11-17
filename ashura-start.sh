@@ -11,15 +11,22 @@ cd "$(dirname "$0")" || exit 1
 
 TOOL_NAME="Threads Post"
 PORT_HINT=4593
-STATE_DIR=".ashura"; mkdir -p "$STATE_DIR"
+STATE_DIR=".ashura"; mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR" 2>/dev/null || true  # ログと URL に起動ごとの入場券が載るので本人だけ
 LOG="$STATE_DIR/server.log"; PIDF="$STATE_DIR/server.pid"; URLF="$STATE_DIR/server.url"
 MANIFEST="$STATE_DIR/build-manifest"
 
 say()  { printf "\033[36m▶ %s\033[0m\n" "$*"; }
 ok()   { printf "\033[32m✓ %s\033[0m\n" "$*"; }
 fail() { printf "\033[31m✗ %s\033[0m\n" "$*" >&2; }
-open_url() { [ -n "${THREADSPOST_NO_OPEN:-}" ] || open "$1" 2>/dev/null || true; }
-responds() { curl -s -o /dev/null --max-time 2 "$1"; }
+# URL の #k= は起動ごとの入場券。コマンドの引数は同じ Mac の別のアカウントからも ps で見えるので、引数に載せない（2026-11-17）。
+# ブラウザは、本人だけが読める .ashura/open.html を開き、そこから入場券付きの URL へ移る
+open_url() {
+  [ -n "${THREADSPOST_NO_OPEN:-}" ] && return 0
+  local f="$PWD/$STATE_DIR/open.html"
+  ( umask 077; printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=%s"><script>location.replace("%s")</script>\n' "$1" "$1" > "$f" )
+  open "$f" 2>/dev/null || true
+}
+responds() { curl -s -o /dev/null --max-time 2 "${1%%#*}"; }
 alive() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null; }
 kill_tree() { local p="$1"; for c in $(pgrep -P "$p" 2>/dev/null); do kill_tree "$c"; done; kill "$p" 2>/dev/null || true; }
 stop_server() { if alive; then kill_tree "$(cat "$PIDF")"; sleep 1; fi; rm -f "$PIDF" "$URLF"; }
@@ -41,9 +48,9 @@ echo "=================================================="
 if ! command -v node >/dev/null 2>&1; then fail "Node.js が見つかりません。Node.js 24 以上を入れてください。"; exit 1; fi
 MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
 if [ "$MAJOR" -lt 24 ]; then fail "Node.js 24 以上が必要です（現在 $(node -v)）。おすすめ: Claude Code か Codex に「Node.js を最新の LTS に更新して」と頼む（または https://nodejs.org/ja/download から LTS 版を入れる）"; exit 1; fi
-# 2026-10 のセキュリティ修正版（24.22.1・26.12.1）より古いときは注意だけ出す（起動は続ける）
-if ! node -e 'const v=process.versions.node.split(".").map(Number),n=v[0]*1e6+v[1]*1e3+v[2];process.exit(v[0]>=27||(v[0]===26&&n>=26012001)||(v[0]===24&&n>=24022001)?0:1)' 2>/dev/null; then
-  echo "  注意: いまの Node.js（$(node -v)）には、2026 年 10 月のセキュリティ修正が入っていません。このまま起動しますが、お早めに更新してください。"
+# 2026-11 のセキュリティ修正版（24.22.3・26.13.1）より古いときは注意だけ出す（起動は続ける）
+if ! node -e 'const v=process.versions.node.split(".").map(Number),n=v[0]*1e6+v[1]*1e3+v[2];process.exit(v[0]>=27||(v[0]===26&&n>=26013001)||(v[0]===24&&n>=24022003)?0:1)' 2>/dev/null; then
+  echo "  注意: いまの Node.js（$(node -v)）には、2026 年 11 月のセキュリティ修正が入っていません。このまま起動しますが、お早めに更新してください。"
   echo "        おすすめ: Claude Code か Codex に「Node.js を最新の LTS に更新して」と頼む（または https://nodejs.org/ja/download から LTS 版を入れる）"
 fi
 if ! command -v codex >/dev/null 2>&1; then fail "codex CLI が見つかりません。入れてから codex login でログインしてください。"; exit 1; fi
@@ -102,7 +109,7 @@ disown 2>/dev/null || true
 
 URL=""
 for _ in $(seq 1 120); do
-  [ -z "$URL" ] && URL="$(grep -oE 'http://127\.0\.0\.1:[0-9]+' "$LOG" 2>/dev/null | head -1 || true)"
+  [ -z "$URL" ] && URL="$(grep -oE 'http://127\.0\.0\.1:[0-9]+(/#k=[0-9a-f]+)?' "$LOG" 2>/dev/null | head -1 || true)"
   if [ -n "$URL" ] && responds "$URL"; then break; fi
   if ! alive; then
     fail "サーバーが途中で終了しました。ログ（${LOG}）の末尾:"; tail -n 30 "$LOG"; exit 1

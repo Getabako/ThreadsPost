@@ -30,6 +30,8 @@ export function getContext() {
     appRoot,
     sessionToken: crypto.randomBytes(32).toString("hex"),
     port: process.env.PORT || undefined,
+    // 入場券（bin/cli.mjs が起動ごとに作る）。無いとき（npm run dev など）はこれまでどおり
+    launchKey: process.env.THREADSPOST_LAUNCH_KEY || undefined,
     async resolveEntitlement() {
       return entitlementMemo.get();
     },

@@ -4,6 +4,7 @@
 // 127.0.0.1 だけで待ち受け、投稿の作法（public/docs）はリポジトリの場所から読ませる。
 
 import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -67,7 +68,10 @@ for (const [src, dst] of [
 }
 
 const port = await pickPort(Number(process.env.PORT) || 4593);
-const url = `http://127.0.0.1:${port}`;
+// 入場券: 起動ごとに作り、この URL の #k= にだけ載せる。画面はこれを見せて鍵を受け取る（server/local-auth.mjs）。
+// # の後ろはサーバーへ送られず、同じパソコンの別のアカウントや別のプログラムは知りようがない（2026-11-17）
+const launchKey = crypto.randomBytes(32).toString("hex");
+const url = `http://127.0.0.1:${port}/#k=${launchKey}`;
 console.log("");
 console.log("=".repeat(56));
 console.log("  ▶ Threads Post 起動完了");
@@ -77,7 +81,7 @@ console.log("=".repeat(56));
 console.log("");
 
 const child = spawn(process.execPath, [STANDALONE], {
-  env: { ...process.env, PORT: String(port), HOSTNAME: "127.0.0.1", THREADSPOST_APP_ROOT: PKG_ROOT, NODE_ENV: "production" },
+  env: { ...process.env, PORT: String(port), HOSTNAME: "127.0.0.1", THREADSPOST_APP_ROOT: PKG_ROOT, NODE_ENV: "production", THREADSPOST_LAUNCH_KEY: launchKey },
   stdio: "inherit",
 });
 const shutdown = () => {

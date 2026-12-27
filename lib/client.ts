@@ -90,11 +90,45 @@ export type Status = {
 
 let token: string | null = null;
 
+// 起動したときに開いた URL の #k=（入場券）を読む。読んだらアドレス欄から消す（ブックマークや画面共有に残さない）
+let launchKey: string | null = null;
+function takeLaunchKey(): string | null {
+  if (typeof window === "undefined") return launchKey;
+  const m = window.location.hash.match(/(?:^#|&)k=([0-9a-f]{16,128})/);
+  if (m) launchKey = m[1];
+  return launchKey;
+}
+
+// 鍵を受け取れてから、アドレス欄の #k= を消す（失敗したら残して、読み込み直しで再び使えるように）
+function dropLaunchKeyFromUrl() {
+  if (typeof window === "undefined" || !/(?:^#|&)k=/.test(window.location.hash)) return;
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+
+let sessionPromise: Promise<string> | null = null;
+
 export async function ensureSession(): Promise<string> {
   if (token) return token;
-  const r = await fetch("/api/session", { credentials: "same-origin", cache: "no-store" });
-  if (!r.ok) throw new Error("画面の認証に失敗しました。読み込み直してください。");
+  // 画面が同時に何本も API を呼んでも、鍵の受け取りは 1 回にまとめる
+  sessionPromise ??= fetchSession().finally(() => {
+    sessionPromise = null;
+  });
+  return sessionPromise;
+}
+
+async function fetchSession(): Promise<string> {
+  const launch = takeLaunchKey();
+  const r = await fetch("/api/session", {
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: launch ? { "x-threadspost-launch": launch } : {},
+  });
+  if (!r.ok) {
+    const msg = ((await r.json().catch(() => null)) as { error?: string } | null)?.error;
+    throw new Error(msg || "画面の認証に失敗しました。読み込み直してください。");
+  }
   token = ((await r.json()) as { token: string }).token;
+  dropLaunchKeyFromUrl();
   return token;
 }
 

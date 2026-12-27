@@ -61,6 +61,10 @@ export function buildExecArgs(o) {
       "sandbox_workspace_write.network_access=false",
     );
   }
+  // 読み取り専用の作業（画像・文字を読む）にシェルは要らない。-s read-only でもディスク全体は読めるので、
+  // 画像や取り込んだ文字に埋め込まれた指示で手元のファイルを読まれないよう、シェルを止める（2026-11-17）。
+  // -c features.<名前> は、知らない名前でも codex が止まらない書き方（--disable は止まる）
+  if (o.sandbox === "read-only") args.push("-c", "features.shell_tool=false", "-c", "features.unified_exec=false");
   if (o.outputSchemaPath) args.push("--output-schema", o.outputSchemaPath);
   for (const img of o.images ?? []) args.push("-i", img);
   args.push("-C", o.cwd, "-");

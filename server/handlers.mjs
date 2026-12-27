@@ -31,7 +31,7 @@ import { importPhoto, listPhotos, photoPath, renderPhotos, PhotoError, MAX_PHOTO
 
 /**
  * @typedef {{
- *   db: import("node:sqlite").DatabaseSync, dataRoot: string, appRoot: string, sessionToken: string, port?: string,
+ *   db: import("node:sqlite").DatabaseSync, dataRoot: string, appRoot: string, sessionToken: string, port?: string, launchKey?: string,
  *   resolveEntitlement: () => Promise<import("../core/entitlement.mjs").Entitlement>,
  *   activate: (email: string) => Promise<{ activated: boolean, message: string }>,
  *   codexStatus: () => Promise<{ loggedIn: boolean, detail: string }>,
@@ -102,7 +102,7 @@ function safeJobId(id) {
 
 /** @param {Request} req @param {Ctx} ctx */
 export async function session(req, ctx) {
-  return sessionResponse(req, { sessionToken: ctx.sessionToken, port: ctx.port });
+  return sessionResponse(req, { sessionToken: ctx.sessionToken, port: ctx.port, launchKey: ctx.launchKey });
 }
 
 /** @param {Request} req @param {Ctx} ctx */

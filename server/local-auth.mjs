@@ -9,6 +9,8 @@
 import crypto from "node:crypto";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+/** 画面が入場券を見せるヘッダー */
+export const LAUNCH_HEADER = "x-threadspost-launch";
 
 /** @param {string | null} host */
 function hostParts(host) {
@@ -93,16 +95,25 @@ export function checkWrite(request, { sessionToken, port }) {
 
 /**
  * GET /api/session: 同じオリジンの画面にだけ Cookie と鍵を渡す。
+ * 入場券（launchKey）があるときは、さらに「入場券をヘッダーで見せた」か「正しい Cookie を既に持っている」ときだけ渡す。
+ * 入場券は bin/cli.mjs が起動ごとに作り、開く URL の #k= にだけ載せる（2026-11-17）。
+ * これで、同じパソコンの別のアカウントや別のプログラム（curl など）は鍵を受け取れない。
  * @param {Request} request
- * @param {{ sessionToken: string, port?: string }} o
+ * @param {{ sessionToken: string, port?: string, launchKey?: string }} o
  */
-export function sessionResponse(request, { sessionToken, port }) {
+export function sessionResponse(request, { sessionToken, port, launchKey }) {
   const host = localHost(request, port);
   if (!host) return forbidden("この Mac からの接続だけを受け付けます");
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return forbidden("ほかのサイトからの要求は受け付けません");
   const origin = request.headers.get("origin");
   if (origin && origin !== `http://${host}`) return forbidden("ほかのサイトからの要求は受け付けません");
+  if (launchKey) {
+    const shown = request.headers.get(LAUNCH_HEADER);
+    const cookie = readCookie(request.headers.get("cookie"), cookieName(host));
+    const ok = (shown && safeEqual(shown, launchKey)) || (cookie && safeEqual(cookie, sessionToken));
+    if (!ok) return forbidden("起動したときに開いた画面から使ってください（ashura-start で起動し直すと開けます）");
+  }
   return new Response(JSON.stringify({ token: sessionToken }), {
     status: 200,
     headers: {

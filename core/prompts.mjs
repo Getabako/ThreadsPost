@@ -166,13 +166,9 @@ export function blankBrandNote(docs) {
 /**
  * 構成チャット（read-only）。会話の履歴と今の下書きを渡し、直した下書き全体を JSON で返させる。
  * photos があれば、利用者の写真（添付した順）に合わせて書かせる。
- * @param {{ brief: any, docs: string, history: Array<{ role: string, text: string }>, currentDraft: any, userMessage: string | null, limits: { kinds: string[] }, premiumPrompt?: string, photos?: Array<{ photoId: string }> }} o
+ * @param {{ brief: any, docs: string, history: Array<{ role: string, text: string }>, currentDraft: any, userMessage: string | null, premiumPrompt?: string, photos?: Array<{ photoId: string }> }} o
  */
 export function buildOutlinePrompt(o) {
-  const kindsNote =
-    o.limits.kinds.length === 1 && o.limits.kinds[0] === "text"
-      ? `\n- この利用者が作れる形式は "text" だけ。draft.kind は必ず "text" にし、images は空にする。`
-      : "";
   const history = o.history.length
     ? o.history.map((m) => `【${m.role === "user" ? "利用者" : "あなた"}】\n${m.text}`).join("\n\n")
     : "（まだありません）";
@@ -204,7 +200,7 @@ ${HONESTY_RULES}
 
 # ブリーフ
 
-${briefBlock(o.brief)}${kindsNote}
+${briefBlock(o.brief)}
 ${photoBlock}
 # これまでの会話
 

@@ -22,7 +22,7 @@ import {
 import { runOutline, runImages, isGenerating } from "../core/generation.mjs";
 import { buildFinalPayload, validateFinalPayload, draftReadiness, CAROUSEL_MIN, CAROUSEL_MAX } from "../core/validate.mjs";
 import { countThreadsChars, countLinks } from "../core/count.mjs";
-import { EntitlementError } from "../core/entitlement.mjs";
+import { EntitlementError, LOCK_MESSAGE, JOIN_URL } from "../core/entitlement.mjs";
 import { resolveModel } from "../core/model.mjs";
 import { isBrandBlank } from "../core/prompts.mjs";
 import { buildPackage, getExport, zipPackage, PackageNotReadyError } from "../core/export.mjs";
@@ -65,11 +65,27 @@ function toResponse(e) {
   if (e instanceof JobStateError) return fail(e.message, 409, { code: "frozen" });
   if (e instanceof DraftInvalidError) return fail(e.message, 400, { code: "invalid_draft", issues: e.issues });
   if (e instanceof LeaseBusyError) return fail(e.message, 409, { code: "busy" });
-  if (e instanceof EntitlementError) return fail(e.message, 403, { code: "entitlement" });
+  if (e instanceof EntitlementError) return fail(e.message, 403, { code: "entitlement", needMember: true, locked: true });
   if (e instanceof PackageNotReadyError) return fail(e.message, 400, { code: "not_ready", issues: e.issues });
   if (e instanceof PhotoError) return fail(e.message, 400, { code: "photo" });
   const msg = e instanceof Error ? e.message : String(e);
   return fail(msg, 500);
+}
+
+/**
+ * アシュラ会員専用の受付口（2026-12-27）。作る・変える・書き出す処理の先頭で呼ぶ。
+ * 会員なら null、会員でなければ 403 の応答を返す（見る・保存する・消す・フォルダを開く・会員認証では呼ばない）。
+ * @param {Ctx} ctx
+ */
+async function requireMember(ctx) {
+  let ent;
+  try {
+    ent = await ctx.resolveEntitlement();
+  } catch {
+    ent = null;
+  }
+  if (ent && ent.mode === "full") return null;
+  return fail(LOCK_MESSAGE, 403, { code: "entitlement", needMember: true, locked: true });
 }
 
 /** @param {string} id */
@@ -95,7 +111,7 @@ export async function status(req, ctx) {
   if (deny) return deny;
   const [ent, codex, model] = await Promise.all([ctx.resolveEntitlement(), ctx.codexStatus(), resolveModel()]);
   return json({
-    entitlement: { mode: ent.mode, message: ent.message, kinds: ent.limits.kinds, credit: ent.limits.credit },
+    entitlement: { mode: ent.mode, message: ent.message, joinUrl: JOIN_URL },
     codex,
     model: model.model,
     stage: "draft",
@@ -167,13 +183,11 @@ export async function jobsList(req, ctx) {
 export async function jobsCreate(req, ctx) {
   const deny = checkWrite(req, ctx);
   if (deny) return deny;
+  const locked = await requireMember(ctx);
+  if (locked) return locked;
   const body = await readJson(req);
   const p = parseBrief(body?.brief);
   if (!p.ok) return fail(p.message, 400);
-  const ent = await ctx.resolveEntitlement();
-  if (p.brief.kind && p.brief.kind !== "text" && !ent.limits.kinds.includes(p.brief.kind)) {
-    return fail("画像・カルーセルはアシュラ会員限定です。テキストで作るか、会員認証してください。", 403, { code: "entitlement" });
-  }
   const jobId = createJob(ctx.db, { brief: p.brief, source: "ui" });
   return json({ jobId }, 201);
 }
@@ -185,7 +199,6 @@ export async function jobsCreate(req, ctx) {
 async function jobView(ctx, jobId) {
   const job = getJob(ctx.db, jobId);
   if (!job) throw new NotFoundError();
-  const ent = await ctx.resolveEntitlement();
   const gen = /** @type {any} */ (
     ctx.db.prepare("SELECT gen_id, purpose, status, detail, started_at, ended_at FROM generations WHERE job_id = ? ORDER BY started_at DESC LIMIT 1").get(jobId)
   );
@@ -197,7 +210,7 @@ async function jobView(ctx, jobId) {
   let readiness = [];
   let counts = null;
   if (job.draft) {
-    final = buildFinalPayload(job.draft, { credit: ent.limits.credit, allowUserReply: ent.limits.selfReply });
+    final = buildFinalPayload(job.draft, { credit: null });
     issues = validateFinalPayload(final);
     readiness = draftReadiness(job.draft);
     counts = {
@@ -237,13 +250,11 @@ export async function jobGet(req, ctx, jobId) {
 export async function jobPut(req, ctx, jobId) {
   const deny = checkWrite(req, ctx);
   if (deny) return deny;
+  const locked = await requireMember(ctx);
+  if (locked) return locked;
   if (!safeJobId(jobId)) return fail("見つかりません", 404);
   const body = await readJson(req);
   if (!body || typeof body.expectedRevision !== "number") return fail("下書きの版がありません", 400);
-  const ent = await ctx.resolveEntitlement();
-  if (body.draft?.kind && !ent.limits.kinds.includes(body.draft.kind)) {
-    return fail("画像・カルーセルはアシュラ会員限定です。", 403, { code: "entitlement" });
-  }
   // 保存は生成と同じリースで排他する（ほかのプロセスの生成中も含めて、生成結果と保存が混ざらないように）
   const lease = acquireLease(ctx.db, `gen:${jobId}`, { purpose: "下書きの保存" });
   if ("busy" in lease) return fail("生成中は直せません。終わるまで待ってください。", 409, { code: "busy" });
@@ -265,6 +276,8 @@ export async function jobPut(req, ctx, jobId) {
 export async function jobDuplicate(req, ctx, jobId) {
   const deny = checkWrite(req, ctx);
   if (deny) return deny;
+  const locked = await requireMember(ctx);
+  if (locked) return locked;
   if (!safeJobId(jobId)) return fail("見つかりません", 404);
   try {
     return json({ jobId: duplicateJob(ctx.db, jobId, { dataRoot: ctx.dataRoot }) }, 201);
@@ -301,6 +314,8 @@ async function startInBackground(ctx, jobId, start) {
 export async function jobOutline(req, ctx, jobId) {
   const deny = checkWrite(req, ctx);
   if (deny) return deny;
+  const locked = await requireMember(ctx);
+  if (locked) return locked;
   if (!safeJobId(jobId)) return fail("見つかりません", 404);
   if (!getJob(ctx.db, jobId)) return fail("見つかりません", 404);
   const body = await readJson(req);
@@ -315,6 +330,8 @@ export async function jobOutline(req, ctx, jobId) {
 export async function jobImages(req, ctx, jobId) {
   const deny = checkWrite(req, ctx);
   if (deny) return deny;
+  const locked = await requireMember(ctx);
+  if (locked) return locked;
   if (!safeJobId(jobId)) return fail("見つかりません", 404);
   if (!getJob(ctx.db, jobId)) return fail("見つかりません", 404);
   const body = await readJson(req);
@@ -440,6 +457,8 @@ function exportDirOf(ctx, jobId) {
 export async function jobExport(req, ctx, jobId) {
   const deny = checkWrite(req, ctx);
   if (deny) return deny;
+  const locked = await requireMember(ctx);
+  if (locked) return locked;
   if (!safeJobId(jobId)) return fail("見つかりません", 404);
   try {
     const ent = await ctx.resolveEntitlement();
@@ -503,6 +522,8 @@ export async function jobDelete(req, ctx, jobId) {
 export async function jobPhotoUpload(req, ctx, jobId) {
   const deny = checkWrite(req, ctx);
   if (deny) return deny;
+  const locked = await requireMember(ctx);
+  if (locked) return locked;
   if (!safeJobId(jobId)) return fail("見つかりません", 404);
   const len = Number(req.headers.get("content-length") ?? "0");
   if (len > MAX_PHOTO_BYTES) return fail("写真が大きすぎます（25MB まで）", 413);
@@ -538,6 +559,8 @@ export async function jobPhoto(req, ctx, jobId, photoId) {
 export async function jobRender(req, ctx, jobId) {
   const deny = checkWrite(req, ctx);
   if (deny) return deny;
+  const locked = await requireMember(ctx);
+  if (locked) return locked;
   if (!safeJobId(jobId)) return fail("見つかりません", 404);
   if (ctx.running.has(jobId)) return fail("生成中です。終わってから文字を入れ直してください。", 409, { code: "busy" });
   const body = await readJson(req);

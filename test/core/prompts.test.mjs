@@ -66,7 +66,7 @@ test("should treat brand.md as filled once the sender line is rewritten", (t) =>
 
 test("should tell the model how to handle blank template items only when they remain", () => {
   const brief = { theme: "t", kind: "text" };
-  const base = { brief, history: [], currentDraft: null, userMessage: null, limits: { kinds: ["text"] } };
+  const base = { brief, history: [], currentDraft: null, userMessage: null };
   const blank = buildOutlinePrompt({ ...base, docs: `- 発信者: ${BRAND_PLACEHOLDER}` });
   assert.match(blank, /未記入/);
   assert.match(blank, /推測で埋めない/);
@@ -78,7 +78,7 @@ test("should tell the model how to handle blank template items only when they re
 test("should require a PR label in the post body and forbid made-up experiences in every text prompt", () => {
   const brief = { theme: "t", kind: "text" };
   const prompts = [
-    buildOutlinePrompt({ brief, docs: "", history: [], currentDraft: null, userMessage: null, limits: { kinds: ["text"] }, premiumPrompt: "PREMIUM" }),
+    buildOutlinePrompt({ brief, docs: "", history: [], currentDraft: null, userMessage: null, premiumPrompt: "PREMIUM" }),
     buildAutoDraftPrompt({ theme: "t", kind: "text", docs: "", characterRefs: [], recentOpenings: [], premiumPrompt: "PREMIUM" }),
   ];
   for (const p of prompts) {
@@ -107,7 +107,7 @@ test("should include the docs in every prompt", () => {
   const docs = "DOCS-MARKER";
   const brief = { theme: "議事録", audience: "社会人", tone: "やさしく", kind: "carousel", slideCount: 3 };
   const draft = { kind: "carousel", text: "本文", images: [{ slot: 1, revision: null, headline: "h", body: "b", prompt: "p" }, { slot: 2, revision: null }] };
-  assert.match(buildOutlinePrompt({ brief, docs, history: [], currentDraft: null, userMessage: null, limits: { kinds: ["text", "image", "carousel"] } }), /DOCS-MARKER/);
+  assert.match(buildOutlinePrompt({ brief, docs, history: [], currentDraft: null, userMessage: null }), /DOCS-MARKER/);
   assert.match(buildImagePrompt({ draft: /** @type {any} */ (draft), slots: [1], docs, characterRefs: [] }), /DOCS-MARKER/);
   assert.match(buildAutoDraftPrompt({ theme: "t", kind: "text", docs, characterRefs: [], recentOpenings: [] }), /DOCS-MARKER/);
 });
@@ -126,9 +126,9 @@ test("should ask only for requested slots and tell where to save", () => {
   assert.match(p, /TMPDIR/);
 });
 
-test("should restrict kinds in the outline prompt for free users", () => {
-  const p = buildOutlinePrompt({ brief: { theme: "t", kind: "carousel" }, docs: "", history: [], currentDraft: null, userMessage: null, limits: { kinds: ["text"] } });
-  assert.match(p, /"text" だけ/);
+test("should not restrict kinds in the outline prompt", () => {
+  const p = buildOutlinePrompt({ brief: { theme: "t", kind: "carousel" }, docs: "", history: [], currentDraft: null, userMessage: null });
+  assert.doesNotMatch(p, /"text" だけ/);
 });
 
 test("outline schema should require reply and draft with strict objects", () => {
@@ -140,7 +140,7 @@ test("outline schema should require reply and draft with strict objects", () => 
 });
 
 test("should list the user's photos with their ids in the outline prompt", () => {
-  const p = buildOutlinePrompt({ brief: { theme: "t", photoMode: true }, docs: "", history: [], currentDraft: null, userMessage: null, limits: { kinds: ["text", "image", "carousel"] }, photos: [{ photoId: "p000000000001" }, { photoId: "p000000000002" }] });
+  const p = buildOutlinePrompt({ brief: { theme: "t", photoMode: true }, docs: "", history: [], currentDraft: null, userMessage: null, photos: [{ photoId: "p000000000001" }, { photoId: "p000000000002" }] });
   assert.match(p, /p000000000001/);
   assert.match(p, /加工しない|描き直さない/);
 });

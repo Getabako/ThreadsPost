@@ -8,9 +8,10 @@ import { openDb, acquireLease } from "../../core/db.mjs";
 import { createJob, adoptCodexDraft, adoptImages, getJob, updateDraft, deleteJob, JobStateError } from "../../core/jobs.mjs";
 import { buildPackage, getExport, exportFolderName, zipPackage, PackageNotReadyError, defaultExportRoot } from "../../core/export.mjs";
 import { LeaseBusyError } from "../../core/db.mjs";
+import { EntitlementError } from "../../core/entitlement.mjs";
 
-const FULL = { mode: "full", message: "", limits: { kinds: ["text", "image", "carousel"], unattended: true, selfReply: true, credit: null } };
-const FREE = { mode: "free", message: "", limits: { kinds: ["text"], unattended: false, selfReply: false, credit: { text: "#アシュラ秘奥義", place: "body" } } };
+const FULL = { mode: "full", message: "" };
+const FREE = { mode: "free", message: "" };
 
 function setup(t) {
   const tmp = makeTempRoot();
@@ -54,13 +55,14 @@ test("should save a text draft as a local package with the final text", async (t
   assert.equal(getExport(db, jobId)?.dir, r.dir);
 });
 
-test("should apply the free plan rules to the saved text", async (t) => {
+test("should refuse to save a package for non-members and add no credit for members", async (t) => {
   const { db, dataRoot, exportRoot } = setup(t);
   const jobId = createJob(db, { brief: { theme: "x", kind: "text" }, source: "ui" });
   adoptCodexDraft(db, jobId, { kind: "text", text: "本文" });
-  const r = await buildPackage({ db, dataRoot, exportRoot, jobId, entitlement: /** @type {any} */ (FREE), now });
-  assert.equal(fs.readFileSync(path.join(r.dir, "本文.txt"), "utf8"), "本文\n\n#アシュラ秘奥義\n");
-  assert.equal(fs.existsSync(path.join(r.dir, "返信.txt")), false);
+  await assert.rejects(buildPackage({ db, dataRoot, exportRoot, jobId, entitlement: /** @type {any} */ (FREE), now }), EntitlementError);
+  assert.equal(getExport(db, jobId), null);
+  const r = await buildPackage({ db, dataRoot, exportRoot, jobId, entitlement: /** @type {any} */ (FULL), now });
+  assert.equal(fs.readFileSync(path.join(r.dir, "本文.txt"), "utf8"), "本文\n");
 });
 
 test("should save carousel images as upload-ready jpegs with alt texts in the manifest", async (t) => {

@@ -3,7 +3,7 @@
 // 計画: データフロー「無人投稿（CLI）」・Task 27。投稿（--publish）は第一段階の後半で足す。
 
 import { addAlert, acquireLease } from "./db.mjs";
-import { assertAllowed, EntitlementError } from "./entitlement.mjs";
+import { assertMember, EntitlementError } from "./entitlement.mjs";
 import { runAutoDraft, recoverGenerations } from "./generation.mjs";
 import { getJob, createJob } from "./jobs.mjs";
 import { buildFinalPayload, validateFinalPayload, draftReadiness } from "./validate.mjs";
@@ -73,17 +73,17 @@ export async function runAuto(argv, d) {
 
   const ent = await d.resolveEntitlement();
   try {
-    assertAllowed(ent, "unattended");
+    // アシュラ会員専用: 会員でなければ下書きを作らない
+    assertMember(ent);
   } catch (e) {
     stop("error", "entitlement", e instanceof EntitlementError ? e.message : String(e));
     return EXIT.ERROR;
   }
 
-  // 形式: 指定があればそれ。無ければテキスト中心で、4 回に 1 回だけ画像（会員のみ）
+  // 形式: 指定があればそれ。無ければテキスト中心で、4 回に 1 回だけ画像
   const cliCount = /** @type {any} */ (d.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE source = 'cli'").get()).n;
   /** @type {"text"|"image"|"carousel"} */
-  let kind = args.kind ?? (cliCount % 4 === 3 ? "image" : "text");
-  if (kind !== "text" && !ent.limits.kinds.includes(kind)) kind = "text";
+  const kind = args.kind ?? (cliCount % 4 === 3 ? "image" : "text");
   d.onPlannedKind?.(kind);
 
   // テーマの選択と仕事の予約を、theme リースの中で一体に行う（同時に動いた 2 本が同じテーマを選ばないように）
@@ -128,7 +128,6 @@ export async function runAuto(argv, d) {
   )
     .map((r) => JSON.parse(r.draft_json)?.text)
     .filter((t) => typeof t === "string");
-  const strip = ent.limits.credit ? [ent.limits.credit.text] : [];
   const threshold = d.similarityThreshold ?? DEFAULT_THRESHOLD;
 
   /** 下書きを投稿パッケージとしてローカルに保存する @param {string} jobId */
@@ -172,7 +171,7 @@ export async function runAuto(argv, d) {
     else {
       if (draft.kind !== kind) problems.push(`形式が違います（頼んだのは ${kind}、できたのは ${draft.kind}）`);
       for (const i of draftReadiness(draft)) problems.push(i.message);
-      const payload = buildFinalPayload(draft, { credit: ent.limits.credit, allowUserReply: ent.limits.selfReply });
+      const payload = buildFinalPayload(draft, { credit: null });
       for (const i of validateFinalPayload(payload)) problems.push(i.message);
     }
     if (problems.length) {
@@ -180,7 +179,7 @@ export async function runAuto(argv, d) {
       return EXIT.NEEDS_HUMAN;
     }
     const text = draft?.text ?? "";
-    const dup = checkDuplicate(text, recentTexts, { threshold, strip });
+    const dup = checkDuplicate(text, recentTexts, { threshold });
     if (!dup.kind) {
       d.log(`✓ 下書きを作りました: ${r.jobId}（類似度 ${dup.score.toFixed(2)}）`);
       return savePackage(r.jobId);

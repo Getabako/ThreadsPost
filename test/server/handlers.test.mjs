@@ -16,7 +16,7 @@ const token = "s".repeat(64);
 const base = "http://127.0.0.1:4593";
 import { VALID_PNG as PNG } from "../helpers/png.mjs";
 
-const FULL = { mode: "full", message: "full", limits: { kinds: ["text", "image", "carousel"], unattended: true, selfReply: true, credit: null } };
+const FULL = { mode: "full", message: "full" };
 
 /** @type {string[]} */
 const opened = [];
@@ -183,6 +183,43 @@ test("should never include tokens or secrets in job responses", async (t) => {
   const jobId = await createJob(ctx);
   const body = await (await h.jobGet(get(`/api/jobs/${jobId}`), ctx, jobId)).text();
   assert.ok(!body.includes(token));
+});
+
+test("should refuse every make/change/export request for non-members but let them see, save, open and delete", async (t) => {
+  const ctx = setup(t);
+  const jobId = await createJob(ctx, { theme: "会員のときに作った下書き", kind: "text" });
+  adoptCodexDraft(ctx.db, jobId, { kind: "text", text: "本文" });
+  assert.equal((await h.jobExport(post(`/api/jobs/${jobId}/export`), ctx, jobId)).status, 200);
+  // ここから会員でない状態
+  ctx.resolveEntitlement = async () => /** @type {any} */ ({ mode: "free", message: "" });
+  const denied = [
+    await h.jobsCreate(post("/api/jobs", { brief: { theme: "x", kind: "text" } }), ctx),
+    await h.jobPut(new Request(`${base}/api/jobs/${jobId}`, { method: "PUT", headers: write, body: JSON.stringify({ expectedRevision: 1, draft: { kind: "text", text: "直した" } }) }), ctx, jobId),
+    await h.jobDuplicate(post(`/api/jobs/${jobId}/duplicate`), ctx, jobId),
+    await h.jobOutline(post(`/api/jobs/${jobId}/outline`), ctx, jobId),
+    await h.jobImages(post(`/api/jobs/${jobId}/images`), ctx, jobId),
+    await h.jobExport(post(`/api/jobs/${jobId}/export`), ctx, jobId),
+    await h.jobPhotoUpload(new Request(`${base}/api/jobs/${jobId}/photos`, { method: "POST", headers: { ...write, "content-type": "image/png" }, body: PNG }), ctx, jobId),
+    await h.jobRender(post(`/api/jobs/${jobId}/render`), ctx, jobId),
+  ];
+  for (const r of denied) {
+    assert.equal(r.status, 403);
+    const j = await r.json();
+    assert.equal(j.locked, true);
+    assert.equal(j.needMember, true);
+    assert.match(j.error, /^アシュラ会員専用です。/);
+  }
+  assert.equal(ctx.running.size, 0);
+  const s = await (await h.status(get("/api/status"), ctx)).json();
+  assert.equal(s.entitlement.mode, "free");
+  assert.equal(s.entitlement.joinUrl, "https://service.if-juku.net/Ashura");
+  assert.equal((await h.jobsList(get("/api/jobs"), ctx)).status, 200);
+  const v = await (await h.jobGet(get(`/api/jobs/${jobId}`), ctx, jobId)).json();
+  assert.equal(v.job.draft.text, "本文");
+  assert.equal((await h.jobExportZip(get(`/api/jobs/${jobId}/export.zip`), ctx, jobId)).status, 200);
+  assert.equal((await h.jobOpenFolder(post(`/api/jobs/${jobId}/open-folder`), ctx, jobId)).status, 200);
+  assert.equal((await h.activate(post("/api/activate", { email: "a@example.com" }), ctx)).status, 200);
+  assert.equal((await h.jobDelete(post(`/api/jobs/${jobId}/delete`), ctx, jobId)).status, 200);
 });
 
 test("should report status including entitlement and codex login", async (t) => {

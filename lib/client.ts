@@ -81,7 +81,7 @@ export type JobSummary = {
   updatedAt: string;
 };
 export type Status = {
-  entitlement: { mode: "full" | "free"; message: string; kinds: Kind[]; credit: { text: string; place: "body" | "reply" } | null };
+  entitlement: { mode: "full" | "free"; message: string; joinUrl?: string };
   codex: { loggedIn: boolean; detail: string };
   model: string;
   stage: string;

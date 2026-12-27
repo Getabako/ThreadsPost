@@ -11,6 +11,7 @@ import { withLease, nowIso, addJobEvent } from "./db.mjs";
 import { getJob, imagePath, NotFoundError } from "./jobs.mjs";
 import { buildFinalPayload, validateFinalPayload, draftReadiness } from "./validate.mjs";
 import { normalizeImage } from "./media.mjs";
+import { assertMember } from "./entitlement.mjs";
 
 /** @typedef {import("node:sqlite").DatabaseSync} Db */
 /** @typedef {import("./validate.mjs").ValidationIssue} ValidationIssue */
@@ -93,16 +94,15 @@ const REPLY_LABEL = {
  * @returns {Promise<{ dir: string, manifest: any }>}
  */
 export async function buildPackage(o) {
+  // アシュラ会員専用: 書き出しは会員だけ（保存ずみのパッケージを見る・ZIP で保存するのは会員でなくてもできる）
+  assertMember(o.entitlement);
   const now = o.now ?? (() => new Date());
   return withLease(o.db, `gen:${o.jobId}`, "投稿パッケージの保存", async () => {
     const job = getJob(o.db, o.jobId);
     if (!job) throw new NotFoundError();
     if (!job.draft) throw new PackageNotReadyError([{ code: "no_draft", field: "draft", message: "下書きがありません" }]);
-    const payload = buildFinalPayload(job.draft, { credit: o.entitlement.limits.credit, allowUserReply: o.entitlement.limits.selfReply });
+    const payload = buildFinalPayload(job.draft, { credit: null });
     const issues = [...draftReadiness(job.draft), ...validateFinalPayload(payload)];
-    if (!o.entitlement.limits.kinds.includes(job.draft.kind)) {
-      issues.push({ code: "entitlement", field: "kind", message: "この形式はアシュラ会員限定です" });
-    }
     if (issues.length) throw new PackageNotReadyError(issues);
 
     fs.mkdirSync(o.exportRoot, { recursive: true });

@@ -7,7 +7,10 @@ import { makeTempRoot } from "../helpers/temp-root.mjs";
 import {
   resolveEntitlement,
   activateByEmail,
-  assertAllowed,
+  assertMember,
+  LOCK_MESSAGE,
+  JOIN_URL,
+  FREE_CREDIT,
   EntitlementError,
   CACHE_FILE,
 } from "../../core/entitlement.mjs";
@@ -89,18 +92,26 @@ test("activateByEmail should save the key on success and explain failures", asyn
   assert.equal(inv.activated, false);
 });
 
-test("should forbid images, unattended and user self reply for free but allow the system credit reply when credit place is reply", () => {
-  const free = { mode: "free", message: "", limits: { kinds: ["text"], unattended: false, selfReply: false, credit: { text: "c", place: "reply" } } };
-  assert.throws(() => assertAllowed(/** @type {any} */ (free), "generate_images"), EntitlementError);
-  assert.throws(() => assertAllowed(/** @type {any} */ (free), "publish_kind:carousel"), EntitlementError);
-  assert.throws(() => assertAllowed(/** @type {any} */ (free), "unattended"), EntitlementError);
-  assert.throws(() => assertAllowed(/** @type {any} */ (free), "user_self_reply"), EntitlementError);
-  assert.doesNotThrow(() => assertAllowed(/** @type {any} */ (free), "publish_kind:text"));
-  assert.doesNotThrow(() => assertAllowed(/** @type {any} */ (free), "system_credit_reply"));
-  const full = { mode: "full", message: "", limits: { kinds: ["text", "image", "carousel"], unattended: true, selfReply: true, credit: null } };
-  for (const a of ["generate_images", "publish_kind:carousel", "unattended", "user_self_reply"]) {
-    assert.doesNotThrow(() => assertAllowed(/** @type {any} */ (full), /** @type {any} */ (a)));
-  }
+// ---- 会員専用（2026-12-27。フリー版は廃止）----
+
+test("should let only members through assertMember and explain with the shared lock message", () => {
+  assert.throws(() => assertMember(/** @type {any} */ ({ mode: "free", message: "" })), (e) => e instanceof EntitlementError && e.message === LOCK_MESSAGE);
+  assert.throws(() => assertMember(/** @type {any} */ (null)), EntitlementError);
+  assert.doesNotThrow(() => assertMember({ mode: "full", message: "" }));
+  assert.equal(JOIN_URL, "https://service.if-juku.net/Ashura");
+  assert.ok(LOCK_MESSAGE.startsWith("アシュラ会員専用です。") && LOCK_MESSAGE.endsWith(JOIN_URL));
+  assert.equal(FREE_CREDIT, "");
+});
+
+test("should answer non-members with the lock message and no leftover free-plan limits", async (t) => {
+  const s = setup(t);
+  const none = await resolveEntitlement({ ...s, env: {}, fetchImpl: fakeFetch({ ok: true, status: "active" }) });
+  assert.equal(none.message, LOCK_MESSAGE);
+  assert.equal(/** @type {any} */ (none).limits, undefined);
+  const ended = await resolveEntitlement({ ...s, env: { ASHURA_MEMBER_KEY: "k" }, fetchImpl: fakeFetch({ ok: true, status: "invalid", reason: "membership_inactive" }) });
+  assert.equal(ended.message, "会員期間が終了しています。 " + LOCK_MESSAGE);
+  const unknown = await resolveEntitlement({ ...s, env: { ASHURA_MEMBER_KEY: "k" }, fetchImpl: fakeFetch({ ok: true, status: "invalid" }) });
+  assert.equal(unknown.message, "会員の登録が確認できませんでした。 " + LOCK_MESSAGE);
 });
 
 test("should not use a cache made for a different member key", async (t) => {

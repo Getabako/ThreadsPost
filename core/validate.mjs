@@ -230,7 +230,7 @@ export function normalizeCodexDraft(raw) {
  * @returns {FinalPayload}
  */
 export function buildFinalPayload(draft, { credit, allowUserReply = true }) {
-  // 自分への返信が使えない（フリー版）ときは、利用者の返信文を使わず、返信に置くリンクは本文の最後に回す
+  // 自分への返信を使わない指定のときは、利用者の返信文を使わず、返信に置くリンクは本文の最後に回す
   const linkPlace = draft.link ? (allowUserReply ? draft.link.place : "body") : null;
   const mainParts = [draft.text.trim()];
   if (draft.link && linkPlace === "body") mainParts.push(draft.link.url);

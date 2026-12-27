@@ -211,7 +211,6 @@ export default function Home() {
               <CharacterDialog ashura="まずは投稿のテーマを教えてくれぬか。誰に・どんな調子で届けたいかも一緒にじゃ。" mobuta="Threads は文章が中心なんだよね。まずはテキストで作ってみる！" />
               <Card step="Step 01" title="投稿の基本情報">
                 <BriefForm
-                  status={status}
                   onCreated={async (id) => {
                     await openJob(id);
                     setStep(1);
@@ -250,7 +249,7 @@ export default function Home() {
                 ashuraSrc="/characters/ashura_suggest.png"
                 mobutaSrc="/characters/mobuta_think.png"
               />
-              <OutlineStep view={view} status={status} onChanged={() => loadView(view.job.jobId).then(() => loadJobs())} onError={setError} />
+              <OutlineStep view={view} onChanged={() => loadView(view.job.jobId).then(() => loadJobs())} onError={setError} />
               {draft && (
                 <div className="flex justify-end">
                   <button className={primaryBtn} onClick={() => setStep(draft.kind === "text" ? 3 : 2)}>
@@ -269,7 +268,7 @@ export default function Home() {
                 ashuraSrc="/characters/ashura_think.png"
                 mobutaSrc="/characters/mobuta_idea.png"
               />
-              <ImagesStep view={view} status={status} onChanged={() => loadView(view.job.jobId)} onError={setError} />
+              <ImagesStep view={view} onChanged={() => loadView(view.job.jobId)} onError={setError} />
               <div className="flex justify-between">
                 <button className={secondaryBtn} onClick={() => setStep(1)}>
                   ← 構成へ
@@ -370,15 +369,28 @@ function StatusBanners({ status, onActivated }: { status: Status; onActivated: (
           発信者の情報が未記入です。このフォルダの <code className="px-1 bg-white rounded">public/docs/brand.md</code> の「（ここに書く）」を、あなた自身の発信者・読者・誘い先に書き換えてください。未記入のままだと、特定の事業に誘わない一般的な下書きになります。
         </Notice>
       )}
-      <section className="rounded-3xl border border-stone-300 bg-white shadow-sm px-5 py-4 space-y-3">
-        <div className="flex items-center gap-3 flex-wrap">
-          <span className={`px-3 py-1 rounded-full text-sm font-bold text-white ${free ? "bg-stone-800" : "bg-emerald-600"}`}>{free ? "フリー版" : "フル版"}</span>
-          <span className="text-sm text-stone-500">モデル: {status.model}</span>
-          <span className="text-sm text-stone-500">段階: 下書きまで</span>
-        </div>
-        <p className="text-base text-stone-600 leading-[1.8]">{status.entitlement.message}</p>
+      <section className={`rounded-3xl border bg-white px-5 py-4 space-y-3 ${free ? "border-2 border-orange-400" : "border-stone-300"}`}>
+        {free ? (
+          /* 会員でないときは、いつも上に「会員専用」の案内を出す（作ったものを見る・保存する・消すはできる） */
+          <p className="flex items-center gap-3 text-lg font-bold text-stone-900 leading-[1.8]">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-orange-500">
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+            <span>会員専用です。作ったものは、そのまま残っています</span>
+          </p>
+        ) : (
+          <>
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="text-sm font-bold text-emerald-700">アシュラ会員</span>
+              <span className="text-sm text-stone-500">モデル: {status.model}</span>
+              <span className="text-sm text-stone-500">段階: 下書きまで</span>
+            </div>
+            <p className="text-base text-stone-600 leading-[1.8]">{status.entitlement.message}</p>
+          </>
+        )}
         {free && (
-          <div className="flex gap-2 flex-wrap">
+          <div className="flex gap-2 flex-wrap items-center">
             <input
               type="email"
               value={email}
@@ -386,12 +398,15 @@ function StatusBanners({ status, onActivated }: { status: Status; onActivated: (
               onKeyDown={(e) => {
                 if (e.key === "Enter") activate();
               }}
-              placeholder="アシュラ会員の登録メールアドレス"
-              className="flex-1 min-w-[240px] rounded-full border border-stone-300 px-5 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-orange-400"
+              placeholder="会員のメールアドレス"
+              className="flex-1 min-w-[220px] rounded-full border border-stone-300 bg-white px-5 py-2.5 text-base shadow-inner focus:outline-none focus:ring-2 focus:ring-orange-400"
             />
             <button onClick={activate} disabled={busy || !email.trim()} className={primaryBtn}>
-              {busy ? "認証中…" : "会員認証"}
+              {busy ? "認証中…" : "認証"}
             </button>
+            <a href={status.entitlement.joinUrl || "https://service.if-juku.net/Ashura"} target="_blank" rel="noopener noreferrer" className={secondaryBtn}>
+              会員に戻る
+            </a>
           </div>
         )}
         {notice && <Notice kind={notice.ok ? "ok" : "warn"}>{notice.text}</Notice>}
@@ -402,7 +417,7 @@ function StatusBanners({ status, onActivated }: { status: Status; onActivated: (
 
 // ---- Step 1: ブリーフ ---------------------------------------------------------
 
-function BriefForm({ status, onCreated, onError }: { status: Status | null; onCreated: (id: string) => void; onError: (m: string) => void }) {
+function BriefForm({ onCreated, onError }: { onCreated: (id: string) => void; onError: (m: string) => void }) {
   const [b, setB] = useState<Brief>({ theme: "", audience: "AI に興味を持ち始めた社会人・経営者", tone: "親しみやすく・具体的に", kind: "text", slideCount: 5 });
   const [linkUrl, setLinkUrl] = useState("");
   const [linkPlace, setLinkPlace] = useState<"body" | "reply">("reply");
@@ -410,8 +425,6 @@ function BriefForm({ status, onCreated, onError }: { status: Status | null; onCr
   const [usePhotos, setUsePhotos] = useState(false);
   const [photos, setPhotos] = useState<File[]>([]);
   const [progress, setProgress] = useState<string | null>(null);
-  const allowed = status?.entitlement.kinds ?? ["text"];
-  const canPhotos = allowed.includes("image");
   const submit = async () => {
     if (!b.theme.trim() || busy) return;
     if (usePhotos && photos.length === 0) {
@@ -454,9 +467,9 @@ function BriefForm({ status, onCreated, onError }: { status: Status | null; onCr
       </div>
       <Field label="自分の写真を使う" hint="写真はそのままに、上に見出しと補足を重ねます（写真を AI で描き直しません）。位置情報などは消して取り込みます">
         <div className="space-y-3">
-          <label className={`inline-flex items-center gap-2 text-base ${canPhotos ? "" : "opacity-50"}`}>
-            <input type="checkbox" checked={usePhotos} disabled={!canPhotos} onChange={(e) => setUsePhotos(e.target.checked)} className="w-5 h-5 accent-orange-500" />
-            自分の写真に文字を入れて投稿する{!canPhotos && "（会員限定）"}
+          <label className="inline-flex items-center gap-2 text-base">
+            <input type="checkbox" checked={usePhotos} onChange={(e) => setUsePhotos(e.target.checked)} className="w-5 h-5 accent-orange-500" />
+            自分の写真に文字を入れて投稿する
           </label>
           {usePhotos && (
             <div className="space-y-2">
@@ -484,22 +497,16 @@ function BriefForm({ status, onCreated, onError }: { status: Status | null; onCr
       {!usePhotos && (
       <Field label="形式" hint="Threads はテキストが中心。画像は見せた方が早いときに">
         <div className="flex gap-2 flex-wrap">
-          {(["text", "image", "carousel"] as Kind[]).map((k) => {
-            const ok = allowed.includes(k);
-            return (
-              <button
-                key={k}
-                type="button"
-                disabled={!ok}
-                onClick={() => setB({ ...b, kind: k })}
-                className={`px-5 py-2 rounded-full border text-base ${b.kind === k ? "bg-orange-500 text-white border-orange-500" : "bg-white border-stone-300 text-stone-700"} disabled:opacity-40`}
-                title={ok ? "" : "アシュラ会員限定"}
-              >
-                {KIND_LABEL[k]}
-                {!ok && "（会員限定）"}
-              </button>
-            );
-          })}
+          {(["text", "image", "carousel"] as Kind[]).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setB({ ...b, kind: k })}
+              className={`px-5 py-2 rounded-full border text-base ${b.kind === k ? "bg-orange-500 text-white border-orange-500" : "bg-white border-stone-300 text-stone-700"}`}
+            >
+              {KIND_LABEL[k]}
+            </button>
+          ))}
           {b.kind === "carousel" && (
             <select className="rounded-full border border-stone-300 px-4 py-2 text-base bg-white" value={b.slideCount} onChange={(e) => setB({ ...b, slideCount: Number(e.target.value) })}>
               {Array.from({ length: 9 }, (_, i) => i + 2).map((n) => (
@@ -562,7 +569,7 @@ function Progress({ logs, purpose, onCancel }: { logs: LogLine[]; purpose?: stri
 
 // ---- Step 2: 構成（チャットと下書きの編集）-----------------------------------
 
-function OutlineStep({ view, status, onChanged, onError }: { view: JobView; status: Status | null; onChanged: () => void; onError: (m: string) => void }) {
+function OutlineStep({ view, onChanged, onError }: { view: JobView; onChanged: () => void; onError: (m: string) => void }) {
   const job = view.job;
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
@@ -609,13 +616,13 @@ function OutlineStep({ view, status, onChanged, onError }: { view: JobView; stat
           </button>
         </div>
       </Card>
-      {job.draft && <DraftEditor key={`${job.jobId}:${job.draftRevision}`} view={view} status={status} onChanged={onChanged} onError={onError} />}
+      {job.draft && <DraftEditor key={`${job.jobId}:${job.draftRevision}`} view={view} onChanged={onChanged} onError={onError} />}
     </>
   );
 }
 
 /** 下書きの編集欄。版が変わるたびに作り直す（key に版を入れる） */
-function DraftEditor({ view, status, onChanged, onError }: { view: JobView; status: Status | null; onChanged: () => void; onError: (m: string) => void }) {
+function DraftEditor({ view, onChanged, onError }: { view: JobView; onChanged: () => void; onError: (m: string) => void }) {
   const job = view.job;
   const [edit, setEdit] = useState<Draft | null>(job.draft);
   const [dirty, setDirty] = useState(false);
@@ -658,14 +665,13 @@ function DraftEditor({ view, status, onChanged, onError }: { view: JobView; stat
     set({ images: edit.images.map((i) => (i.slot === slot ? { ...i, ...patch } : i)) });
   };
 
-  const credit = status?.entitlement.credit;
   const textCount = edit ? countChars(edit.text) : 0;
 
   return (
     <>
       {edit && (
         <Card step="下書き" title="本文を整える" right={<span className="text-sm text-stone-500">版 {job.draftRevision}</span>}>
-          <Field label="本文" hint={`目安 150〜300 字・上限 500 字${credit?.place === "body" ? `（フリー版は最後に「${credit.text}」が付く）` : ""}`}>
+          <Field label="本文" hint="目安 150〜300 字・上限 500 字">
             <textarea className={inputCls} rows={8} value={edit.text} disabled={!editable} onChange={(e) => set({ text: e.target.value })} />
             <span className={`block text-right text-sm ${textCount > 500 ? "text-rose-600 font-bold" : textCount > 480 ? "text-amber-600" : "text-stone-500"}`}>{textCount} / 500 字（下書きの本文のみ）</span>
           </Field>
@@ -683,8 +689,8 @@ function DraftEditor({ view, status, onChanged, onError }: { view: JobView; stat
               </select>
             </Field>
           </div>
-          <Field label="自分への返信（任意）" hint={status?.entitlement.mode === "free" ? "フリー版では自分への返信は使えません" : "補足やリンクの説明など"}>
-            <textarea className={inputCls} rows={2} value={edit.selfReplyText ?? ""} disabled={!editable || status?.entitlement.mode === "free"} onChange={(e) => set({ selfReplyText: e.target.value })} />
+          <Field label="自分への返信（任意）" hint="補足やリンクの説明など">
+            <textarea className={inputCls} rows={2} value={edit.selfReplyText ?? ""} disabled={!editable} onChange={(e) => set({ selfReplyText: e.target.value })} />
           </Field>
           <Field label="リンク（任意）">
             <div className="flex gap-2 flex-wrap">
@@ -747,14 +753,13 @@ function DraftEditor({ view, status, onChanged, onError }: { view: JobView; stat
 
 // ---- Step 3: 画像 -------------------------------------------------------------
 
-function ImagesStep({ view, status, onChanged, onError }: { view: JobView; status: Status | null; onChanged: () => void; onError: (m: string) => void }) {
+function ImagesStep({ view, onChanged, onError }: { view: JobView; onChanged: () => void; onError: (m: string) => void }) {
   const job = view.job;
   const draft = job.draft!;
   const images = draft.images ?? [];
   const missing = images.filter((i) => i.revision === null).length;
   const missingAi = images.filter((i) => i.revision === null && !i.photoId).length;
   const missingPhotos = images.filter((i) => i.revision === null && i.photoId).length;
-  const canImages = (status?.entitlement.kinds ?? []).some((k) => k !== "text");
   /** 写真の枠に文字を入れる（その場で数秒） */
   const render = async (slots: number[] | null) => {
     try {
@@ -796,7 +801,6 @@ function ImagesStep({ view, status, onChanged, onError }: { view: JobView; statu
   };
   return (
     <Card step="Step 03" title="画像を作る" right={<span className="text-sm text-stone-500">{images.length - missing} / {images.length} 枚</span>}>
-      {!canImages && <Notice kind="warn">画像の生成はアシュラ会員限定です。上の欄から会員認証してください。</Notice>}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         {images.map((img) => (
           <div key={img.slot} className="rounded-2xl border border-stone-200 bg-white overflow-hidden shadow-sm">
@@ -814,13 +818,13 @@ function ImagesStep({ view, status, onChanged, onError }: { view: JobView; statu
               </div>
               {img.photoId ? (
                 <>
-                  <PhotoControls img={img} disabled={!editable || !canImages} compact onChange={(patch) => restyle(img.slot, patch)} />
-                  <button className="w-full text-sm rounded-full border border-stone-300 py-1.5 hover:bg-stone-50 disabled:opacity-40" disabled={!editable || !canImages} onClick={() => render([img.slot])}>
+                  <PhotoControls img={img} disabled={!editable} compact onChange={(patch) => restyle(img.slot, patch)} />
+                  <button className="w-full text-sm rounded-full border border-stone-300 py-1.5 hover:bg-stone-50 disabled:opacity-40" disabled={!editable} onClick={() => render([img.slot])}>
                     {img.revision ? "文字を入れ直す" : "文字を入れる"}
                   </button>
                 </>
               ) : (
-                <button className="w-full text-sm rounded-full border border-stone-300 py-1.5 hover:bg-stone-50 disabled:opacity-40" disabled={!editable || !canImages} onClick={() => start([img.slot])}>
+                <button className="w-full text-sm rounded-full border border-stone-300 py-1.5 hover:bg-stone-50 disabled:opacity-40" disabled={!editable} onClick={() => start([img.slot])}>
                   {img.revision ? "この 1 枚だけ作り直す" : "この 1 枚を作る"}
                 </button>
               )}
@@ -847,12 +851,12 @@ function ImagesStep({ view, status, onChanged, onError }: { view: JobView; statu
       </div>
       <div className="flex justify-end gap-3 flex-wrap">
         {missingPhotos > 0 && (
-          <button className={primaryBtn} disabled={!editable || !canImages} onClick={() => render(null)}>
+          <button className={primaryBtn} disabled={!editable} onClick={() => render(null)}>
             写真 {missingPhotos} 枚に文字を入れる
           </button>
         )}
         {(missingAi > 0 || missing === 0) && (
-          <button className={primaryBtn} disabled={!editable || !canImages || missingAi === 0} onClick={() => start(null)}>
+          <button className={primaryBtn} disabled={!editable || missingAi === 0} onClick={() => start(null)}>
             {missingAi ? `まだ無い ${missingAi} 枚を AI で作る` : "すべて作成済み"}
           </button>
         )}

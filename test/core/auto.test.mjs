@@ -13,8 +13,8 @@ import { runAuto, parseArgs, EXIT } from "../../core/auto.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FAKE = path.resolve(here, "../fixtures/fake-codex.mjs");
 const appRoot = path.resolve(here, "../..");
-const FULL = { mode: "full", message: "", limits: { kinds: ["text", "image", "carousel"], unattended: true, selfReply: true, credit: null } };
-const FREE = { mode: "free", message: "", limits: { kinds: ["text"], unattended: false, selfReply: false, credit: { text: "#c", place: "body" } } };
+const FULL = { mode: "full", message: "" };
+const FREE = { mode: "free", message: "" };
 
 /** @param {Record<string, string>} env */
 const fakeExec = (env) => (o) =>
@@ -74,7 +74,7 @@ test("should refuse --publish in the draft stage", async (t) => {
   assert.equal(listJobs(db).length, 0);
 });
 
-test("should apply free limits from the shared entitlement", async (t) => {
+test("should not make a draft for non-members", async (t) => {
   const { db, deps, notes } = setup(t, { resolveEntitlement: async () => FREE });
   assert.equal(await runAuto([], deps), EXIT.ERROR);
   assert.equal(listJobs(db).length, 0);

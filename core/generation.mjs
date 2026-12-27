@@ -10,7 +10,7 @@ import { runCodexExec } from "./codex.mjs";
 import { resolveModel } from "./model.mjs";
 import { getJob, createJob, addChatMessage, adoptCodexDraft, adoptImages, assertSafeId, NotFoundError } from "./jobs.mjs";
 import { loadDocs, characterRefs, buildOutlinePrompt, buildImagePrompt, buildAutoDraftPrompt, OUTLINE_SCHEMA } from "./prompts.mjs";
-import { assertAllowed } from "./entitlement.mjs";
+import { assertMember } from "./entitlement.mjs";
 import { listPhotos, photoPath, renderPhotoSlotsUnlocked } from "./photos.mjs";
 
 /** @typedef {import("node:sqlite").DatabaseSync} Db */
@@ -129,21 +129,11 @@ export function parseFinalJson(text) {
 }
 
 /**
- * フリー版で作れない形式ならテキストに直し、使えない自分への返信文を外す。
- * @param {any} draft @param {Entitlement} ent
- */
-function fitToEntitlement(draft, ent) {
-  let d = draft && typeof draft === "object" ? { ...draft } : draft;
-  if (d && !ent.limits.kinds.includes(d.kind)) d = { ...d, kind: "text", images: [] };
-  if (d && !ent.limits.selfReply) delete d.selfReplyText;
-  return d;
-}
-
-/**
  * 構成チャット 1 往復。下書き全体を作り直して取り込み、会話に記録する。
  * @param {{ db: Db, dataRoot: string, appRoot: string, jobId: string, userMessage: string | null, entitlement: Entitlement, exec?: ExecFn, timeoutMs?: number, signal?: AbortSignal }} o
  */
 export async function runOutline(o) {
+  assertMember(o.entitlement);
   if (!getJob(o.db, o.jobId)) throw new NotFoundError();
   /** @type {number} 生成を始めたときの下書きの版（取り込むときに変わっていないことを確かめる） */
   let startRevision = 0;
@@ -175,14 +165,13 @@ export async function runOutline(o) {
           history,
           currentDraft: job.draft,
           userMessage: o.userMessage,
-          limits: o.entitlement.limits,
           premiumPrompt: o.entitlement.premiumPrompt,
         }),
       };
     },
     adopt: async (_dir, r) => {
       const { reply, draft } = parseFinalJson(r.lastMessage);
-      const adopted = adoptCodexDraft(o.db, o.jobId, fitToEntitlement(draft, o.entitlement), { expectedRevision: startRevision });
+      const adopted = adoptCodexDraft(o.db, o.jobId, draft, { expectedRevision: startRevision });
       addChatMessage(o.db, o.jobId, "assistant", reply || "下書きを更新しました");
       // 写真の枠は、その場で文字を重ねる（数秒。Codex は使わない）
       if (adopted.images?.some((i) => i.photoId && i.revision === null)) {
@@ -199,7 +188,7 @@ export async function runOutline(o) {
  * @param {{ db: Db, dataRoot: string, appRoot: string, jobId: string, slots: number[] | null, entitlement: Entitlement, exec?: ExecFn, timeoutMs?: number, signal?: AbortSignal }} o
  */
 export async function runImages(o) {
-  assertAllowed(o.entitlement, "generate_images");
+  assertMember(o.entitlement);
   const job = getJob(o.db, o.jobId);
   if (!job) throw new NotFoundError();
   const draft = job.draft;
@@ -259,7 +248,7 @@ export async function runImages(o) {
  * @returns {Promise<GenOutcome<any> & { jobId: string }>}
  */
 export async function runAutoDraft(o) {
-  if (o.kind !== "text") assertAllowed(o.entitlement, "generate_images");
+  assertMember(o.entitlement);
   const jobId = o.jobId ?? createJob(o.db, { brief: { theme: o.theme, kind: o.kind, slideCount: o.slideCount }, source: "cli" });
   const out = await runGeneration({
     db: o.db,
@@ -284,7 +273,7 @@ export async function runAutoDraft(o) {
     }),
     adopt: async (genDir, r) => {
       const { draft } = parseFinalJson(r.lastMessage);
-      const adopted = adoptCodexDraft(o.db, jobId, fitToEntitlement(draft, o.entitlement));
+      const adopted = adoptCodexDraft(o.db, jobId, draft);
       const slots = (adopted.images ?? []).map((i) => i.slot);
       const images = slots.length ? await adoptImages(o.db, { dataRoot: o.dataRoot, jobId, genDir, slots }) : null;
       return { draft: adopted, images };

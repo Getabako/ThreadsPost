@@ -14,8 +14,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const FAKE = path.resolve(here, "../fixtures/fake-codex.mjs");
 const appRoot = path.resolve(here, "../..");
 
-const FULL = { mode: "full", message: "", limits: { kinds: ["text", "image", "carousel"], unattended: true, selfReply: true, credit: null } };
-const FREE = { mode: "free", message: "", limits: { kinds: ["text"], unattended: false, selfReply: false, credit: { text: "#c", place: "body" } } };
+const FULL = { mode: "full", message: "" };
+const FREE = { mode: "free", message: "" };
 
 /** 偽の codex で動かす exec。env で動きを決める */
 const fakeExec = (env) => (o) =>
@@ -77,14 +77,13 @@ test("should fail the outline without changing the draft when codex returns inva
   assert.equal(getJob(db, jobId)?.draft, null);
 });
 
-test("should force text drafts for free users", async (t) => {
+test("should refuse to make a draft for non-members", async (t) => {
   const { db, dataRoot } = setup(t);
   const jobId = createJob(db, { brief, source: "ui" });
-  const final = JSON.stringify({ reply: "x", draft: { kind: "carousel", text: "本文", topicTag: "", selfReplyText: "", images: [{ headline: "a", body: "", prompt: "", altText: "" }, { headline: "b", body: "", prompt: "", altText: "" }] } });
-  await runOutline({ db, dataRoot, appRoot, jobId, userMessage: null, entitlement: FREE, exec: fakeExec({ FAKE_CODEX_FINAL: final }) });
-  const d = getJob(db, jobId)?.draft;
-  assert.equal(d?.kind, "text");
-  assert.equal(d?.images, undefined);
+  const final = JSON.stringify({ reply: "x", draft: { kind: "text", text: "本文", topicTag: "", selfReplyText: "", images: [] } });
+  await assert.rejects(runOutline({ db, dataRoot, appRoot, jobId, userMessage: null, entitlement: FREE, exec: fakeExec({ FAKE_CODEX_FINAL: final }) }), EntitlementError);
+  assert.equal(getJob(db, jobId)?.draft ?? null, null);
+  await assert.rejects(runAutoDraft({ db, dataRoot, appRoot, theme: "テーマ", kind: "text", entitlement: FREE, exec: fakeExec({ FAKE_CODEX_FINAL: final }) }), EntitlementError);
 });
 
 test("should generate images in a workspace-write sandbox and adopt them", async (t) => {
@@ -123,7 +122,7 @@ test("should not adopt images from a timed out generation", async (t) => {
   assert.equal(gen.status, "timeout");
 });
 
-test("should refuse image generation for free users", async (t) => {
+test("should refuse image generation for non-members", async (t) => {
   const { db, dataRoot } = setup(t);
   const jobId = createJob(db, { brief, source: "ui" });
   adoptCodexDraft(db, jobId, { kind: "carousel", text: "本文", images: [{ headline: "a" }, { headline: "b" }] });
@@ -156,12 +155,12 @@ test("should mark running generations without a live lease as interrupted on boo
   assert.equal(/** @type {any} */ (db.prepare("SELECT status FROM generations WHERE gen_id='g1'").get()).status, "interrupted");
 });
 
-test("should drop the self reply text from codex output for free users", async (t) => {
+test("should keep the self reply text from codex output", async (t) => {
   const { db, dataRoot } = setup(t);
   const jobId = createJob(db, { brief: { theme: "x", kind: "text" }, source: "ui" });
-  const final = JSON.stringify({ reply: "x", draft: { kind: "text", text: "本文", topicTag: "", selfReplyText: "宣伝です", images: [] } });
-  await runOutline({ db, dataRoot, appRoot, jobId, userMessage: null, entitlement: FREE, exec: fakeExec({ FAKE_CODEX_FINAL: final }) });
-  assert.equal(getJob(db, jobId)?.draft?.selfReplyText, undefined);
+  const final = JSON.stringify({ reply: "x", draft: { kind: "text", text: "本文", topicTag: "", selfReplyText: "補足です", images: [] } });
+  await runOutline({ db, dataRoot, appRoot, jobId, userMessage: null, entitlement: FULL, exec: fakeExec({ FAKE_CODEX_FINAL: final }) });
+  assert.equal(getJob(db, jobId)?.draft?.selfReplyText, "補足です");
 });
 
 test("should give codex the photos and overlay the texts right after the outline", async (t) => {

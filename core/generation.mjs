@@ -29,18 +29,28 @@ const PURPOSE_LABEL = { outline: "下書きづくり", images: "画像づくり"
 
 /**
  * Codex の出来事を、画面に出す短い進み具合に変える。
- * @param {Db} db @param {string} jobId @param {any} ev
+ * 画面には日本語の進み具合だけを出す。コマンドの行・フォルダの場所（利用者の名前が入る）・Codex の途中の文は出さない。
+ * @param {Db} db @param {string} jobId @param {any} ev @param {"outline"|"images"|"auto_draft"} purpose
  */
-function relayEvent(db, jobId, ev) {
+function relayEvent(db, jobId, ev, purpose) {
   const it = ev.item;
   if (ev.type === "item.started" && it?.type === "command_execution") {
-    const cmd = String(it.command ?? "").replace(/^\/bin\/zsh -lc /, "").slice(0, 140);
-    addJobEvent(db, jobId, "step", `作業中: ${cmd}`);
+    addJobEvent(db, jobId, "step", purpose === "outline" ? "文章を整えています" : "画像を用意しています");
   } else if (ev.type === "item.completed" && it?.type === "agent_message" && typeof it.text === "string" && !it.text.trim().startsWith("{")) {
-    addJobEvent(db, jobId, "message", it.text.slice(0, 400));
+    addJobEvent(db, jobId, "message", "もうすぐできあがります");
   } else if (ev.type === "item.started" && it?.type === "reasoning") {
-    addJobEvent(db, jobId, "thinking", "考えています…");
+    addJobEvent(db, jobId, "thinking", purpose === "images" ? "どんな絵にするか考えています" : "考えています");
   }
+}
+
+/**
+ * うまくいかなかったときに画面へ出す短い案内（英語のエラー文は出さない。くわしい理由は generations.detail に残す）。
+ * @param {string} label @param {string} status @param {string | null} detail
+ */
+function failureNote(label, status, detail) {
+  if (status === "interrupted") return `${label}を途中で止めました`;
+  if (status === "timeout") return `${label}に時間がかかりすぎたので止めました`;
+  return `${label}がうまくいきませんでした${detail && /[ぁ-んァ-ヶ一-龠]/.test(detail) && !/[\\/]/.test(detail) ? `（${detail.slice(0, 80)}）` : ""}`;
 }
 
 /**
@@ -65,7 +75,7 @@ export async function runGeneration(o) {
     o.db.prepare("INSERT INTO generations (gen_id, job_id, purpose, status, started_at) VALUES (?, ?, ?, 'running', ?)").run(genId, o.jobId, o.purpose, nowIso());
     // モデルは毎回、codex のモデルの一覧からいちばん新しいものを選ぶ（core/model.mjs）
     const m = await resolveModel();
-    addJobEvent(o.db, o.jobId, "start", `${PURPOSE_LABEL[o.purpose]}を始めました（${m.model}）`);
+    addJobEvent(o.db, o.jobId, "start", `${PURPOSE_LABEL[o.purpose]}を始めました`);
 
     /** @param {ExecResult["status"]} status @param {string | null} detail */
     const end = (status, detail) => {
@@ -89,11 +99,11 @@ export async function runGeneration(o) {
         images: b.images,
         timeoutMs: o.timeoutMs,
         signal: o.signal,
-        onEvent: (ev) => relayEvent(o.db, o.jobId, ev),
+        onEvent: (ev) => relayEvent(o.db, o.jobId, ev, o.purpose),
       });
       if (r.status !== "completed") {
         end(r.status, r.error);
-        addJobEvent(o.db, o.jobId, "error", `${PURPOSE_LABEL[o.purpose]}が終わりませんでした: ${r.error ?? r.status}`);
+        addJobEvent(o.db, o.jobId, "error", failureNote(PURPOSE_LABEL[o.purpose], r.status, r.error));
         return { status: r.status, genId, error: r.error, result: null };
       }
       lease.assertHeld();
@@ -104,10 +114,21 @@ export async function runGeneration(o) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       end("failed", msg);
-      addJobEvent(o.db, o.jobId, "error", `${PURPOSE_LABEL[o.purpose]}に失敗しました: ${msg}`);
+      addJobEvent(o.db, o.jobId, "error", failureNote(PURPOSE_LABEL[o.purpose], "failed", msg));
       return { status: "failed", genId, error: msg, result: null };
     }
   });
+}
+
+/**
+ * 絵文字（絵の文字と、その飾りの符号）を取りのぞく。数字や記号（# * など）は残す。
+ * @param {string} text
+ */
+export function stripEmoji(text) {
+  const re = /(?![©®™〰〽㊗㊙])[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}\u{20E3}]/gu;
+  if (!re.test(text)) return text;
+  // 取りのぞいた跡の空白（行末・2 つ続き）もそろえる
+  return text.replace(re, "").replace(/[ \t]+$/gm, "").replace(/ {2,}/g, " ");
 }
 
 /**
@@ -125,7 +146,18 @@ export function parseFinalJson(text) {
     throw new Error("Codex の応答が JSON ではありませんでした");
   }
   if (!v || typeof v !== "object" || typeof v.draft !== "object") throw new Error("Codex の応答に下書きがありませんでした");
-  return { reply: typeof v.reply === "string" ? v.reply : "", draft: v.draft };
+  // できあがる文章に絵文字を入れない（指示でも止めているが、混ざったときはここで取りのぞく）
+  const d = v.draft;
+  if (d) {
+    for (const k of ["text", "selfReplyText"]) if (typeof d[k] === "string") d[k] = stripEmoji(d[k]);
+    if (Array.isArray(d.images)) {
+      for (const im of d.images) {
+        if (!im || typeof im !== "object") continue;
+        for (const k of ["headline", "body", "altText"]) if (typeof im[k] === "string") im[k] = stripEmoji(im[k]);
+      }
+    }
+  }
+  return { reply: typeof v.reply === "string" ? stripEmoji(v.reply) : "", draft: v.draft };
 }
 
 /**

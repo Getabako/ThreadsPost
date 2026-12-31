@@ -129,6 +129,7 @@ const OUTPUT_RULES = `# 出力のしかた（厳守）
 - 最後の応答は、指定の JSON の形だけを出す（前後に文を付けない）。
 - draft.kind は形式（"text" / "image" / "carousel"）。image は images をちょうど 1 個、carousel は images を指定の枚数、text は images を空にする。
 - draft.text は投稿の本文。500 字を超えない（目安 150〜300 字）。リンクやトピックタグは本文に書かない。
+- 本文・返信・画像の文字・reply に絵文字を使わない（文字だけで書く）。
 - draft.topicTag は 1 つだけ（# を付けない・「.」と「&」を使わない）。
 - draft.selfReplyText は自分への返信に置く補足。不要なら空文字。
 - images の各要素は、画像に描く見出し・補足・絵柄の指示・代替テキスト。
